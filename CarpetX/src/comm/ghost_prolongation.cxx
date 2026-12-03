@@ -82,7 +82,7 @@ static std::vector<level_run_t> ProlongateGhosts_impl(
 
   error_if_sync_nested();
 
-  static Timer timer("Sync");
+  static Timer timer("ProlongateGhosts");
   Interval interval(timer);
 
   const char *const label = "ProlongateGhosts";

@@ -52,9 +52,6 @@ static void SyncGroupsLockstep(const window_t window,
 
   error_if_sync_nested();
 
-  static Timer timer("Sync");
-  Interval interval(timer);
-
   const char *const label = "SyncGroupsLockstep";
   const std::string sync_label = std::string(label) + " before syncing";
   const std::string prolongation_label =
@@ -193,9 +190,6 @@ static void SyncGroupsSubcycling(const window_t window,
   const GHExt &ext = driver();
 
   error_if_sync_nested();
-
-  static Timer timer("Sync");
-  Interval interval(timer);
 
   const char *const label = "SyncGroupsSubcycling";
   const std::string sync_label = std::string(label) + " before syncing";
@@ -340,6 +334,9 @@ static void SyncGroupsSubcycling(const window_t window,
 
 void SyncGroups(const window_t window, const std::span<const gi_t> groups,
                 const requested_sync_t &requested) {
+  static Timer timer("Sync");
+  Interval interval(timer);
+
   if (driver().use_subcycling)
     SyncGroupsSubcycling(window, groups, requested);
   else
@@ -354,7 +351,7 @@ void SyncGhostsOnly(const window_t window, const std::span<const gi_t> groups0,
 
   error_if_sync_nested();
 
-  static Timer timer("Sync");
+  static Timer timer("SyncGhostsOnly");
   Interval interval(timer);
 
   const char *const label = "SyncGhostsOnly";
