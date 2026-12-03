@@ -1,16 +1,13 @@
 #include "comm/rk_bands_inside.hxx"
 
-#include "comm/rk_band_placement_inside.hxx"
+#include "comm/coarse_fine_placement_inside.hxx"
 #include "config/stages.hxx"
 #include "util/refuse.hxx"
 #include <carpetx.hxx>
 
 #include <cctk.h>
 
-#include <AMReX_FabArrayBase.H>
-#include <AMReX_Geometry.H>
 #include <AMReX_IntVect.H>
-#include <AMReX_Interpolater.H>
 #include <AMReX_MultiFab.H>
 #include <AMReX_Periodicity.H>
 
@@ -68,20 +65,8 @@ std::string describe_held(const std::optional<rat64> &parent_step,
 }
 } // namespace
 
-const amrex::FabArrayBase::FPinfo &
-rk_fill_fpinfo(const amrex::FabArrayBase &fine,
-               amrex::Interpolater *const interpolator,
-               const amrex::Geometry &fgeom, const amrex::Geometry &cgeom) {
-  const amrex::IntVect ratio{2, 2, 2};
-  const amrex::EB2::IndexSpace *const index_space = nullptr;
-  const amrex::InterpolaterBoxCoarsener &coarsener =
-      interpolator->BoxCoarsener(ratio);
-  return amrex::FabArrayBase::TheFPinfo(fine, fine, fine.nGrowVect(), coarsener,
-                                        fgeom, cgeom, index_space);
-}
-
-rk_sources_t::rk_sources_t(const rk_band_layout_t &layout, const int numvars,
-                           const stage_range stages)
+rk_sources_t::rk_sources_t(const coarse_fine_layout_t &layout,
+                           const int numvars, const stage_range stages)
     : old_source_(layout.crse, layout.owner, numvars, 0) {
   assert(!layout.crse.empty());
   ks_source_.reserve(stages.size());
@@ -162,16 +147,6 @@ rk_sources_t::sources_t rk_sources_t::sources(const rat64 parent_step,
            describe_held(parent_step_, stages_stored_, num_stages).c_str(),
            num_stages, describe_parent_step(parent_step).c_str());
   return {old_source_, std::span<const amrex::MultiFab>(ks_source_)};
-}
-
-rk_fill_patches_t::rk_fill_patches_t(const rk_band_layout_t &layout,
-                                     const int numvars)
-    : crse(layout.crse, layout.owner, numvars, 0, amrex::MFInfo(),
-           layout.crse_factory),
-      fine(layout.fine, layout.owner, numvars, 0, amrex::MFInfo(),
-           layout.fine_factory),
-      footprint(layout.footprint) {
-  assert(!layout.crse.empty());
 }
 
 } // namespace CarpetX

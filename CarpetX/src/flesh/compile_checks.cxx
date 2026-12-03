@@ -11,7 +11,7 @@
 #include "comm/reflux.hxx"
 #include "comm/restrict.hxx"
 #include "comm/checkpoint_bands.hxx"
-#include "comm/rk_band_placement_inside.hxx"
+#include "comm/coarse_fine_placement_inside.hxx"
 #include "comm/rk_bands_inside.hxx"
 #include "comm/rk_ghosts.hxx"
 #include "comm/substeps.hxx"
@@ -529,8 +529,8 @@ static_assert(!local_cctkGH_takes<GHExt, int, int, int>);
 static_assert(
     std::is_same_v<decltype(group_buffers_t::rk), std::optional<rk_buffers_t>>);
 static_assert(!std::is_default_constructible_v<rk_buffers_t>);
-static_assert(std::is_constructible_v<rk_buffers_t, const rk_band_layout_t &,
-                                      int, stage_range>);
+static_assert(std::is_constructible_v<
+              rk_buffers_t, const coarse_fine_layout_t &, int, stage_range>);
 static_assert(
     !std::is_constructible_v<rk_buffers_t, const amrex::FabArrayBase::FPinfo &,
                              int, stage_range>);
@@ -538,14 +538,14 @@ static_assert(
     !std::is_constructible_v<rk_sources_t, const amrex::FabArrayBase::FPinfo &,
                              int, stage_range>);
 static_assert(!std::is_constructible_v<
-              rk_fill_patches_t, const amrex::FabArrayBase::FPinfo &, int>);
+              coarse_fine_patches_t, const amrex::FabArrayBase::FPinfo &, int>);
 static_assert(
     sealed_for<decltype((std::declval<const group_buffers_t &>().rk->sources)),
                rk_sources_t, rk_source_writer_t>);
 static_assert(opens<rk_source_writer_t, sealed_rk_sources_t>);
-static_assert(!opens<rk_fill_patch_writer_t, sealed_rk_sources_t>);
+static_assert(!opens<coarse_fine_patch_writer_t, sealed_rk_sources_t>);
 static_assert(!opens<flux_register_writer_t, sealed_rk_sources_t>);
-static_assert(!opens<rk_source_writer_t, sealed_rk_fill_patches_t>);
+static_assert(!opens<rk_source_writer_t, sealed_coarse_fine_patches_t>);
 static_assert(!opens<rk_source_writer_t, sealed_flux_buffers_t>);
 static_assert(
     std::is_same_v<decltype(std::declval<const rk_source_writer_t &>().open(
@@ -559,17 +559,17 @@ static_assert(std::is_same_v<decltype(std::declval<const rk_sources_t &>()
                              std::optional<rk_sources_t::sources_t>>);
 static_assert(sealed_for<decltype((std::declval<const group_buffers_t &>()
                                        .rk->fill_patches)),
-                         rk_fill_patches_t, rk_fill_patch_writer_t>);
-static_assert(opens<rk_fill_patch_writer_t, sealed_rk_fill_patches_t>);
-static_assert(!opens<rk_fill_patch_writer_t, sealed_flux_buffers_t>);
-static_assert(!opens<flux_register_writer_t, sealed_rk_fill_patches_t>);
-static_assert(
-    std::is_same_v<decltype(std::declval<const rk_fill_patch_writer_t &>().open(
-                       std::declval<const sealed_rk_fill_patches_t &>())),
-                   rk_fill_patches_t &>);
-static_assert(!std::is_default_constructible_v<rk_fill_patch_writer_t>);
-static_assert(!std::is_copy_constructible_v<rk_fill_patch_writer_t>);
-static_assert(!std::is_aggregate_v<rk_fill_patch_writer_t>);
+                         coarse_fine_patches_t, coarse_fine_patch_writer_t>);
+static_assert(opens<coarse_fine_patch_writer_t, sealed_coarse_fine_patches_t>);
+static_assert(!opens<coarse_fine_patch_writer_t, sealed_flux_buffers_t>);
+static_assert(!opens<flux_register_writer_t, sealed_coarse_fine_patches_t>);
+static_assert(std::is_same_v<
+              decltype(std::declval<const coarse_fine_patch_writer_t &>().open(
+                  std::declval<const sealed_coarse_fine_patches_t &>())),
+              coarse_fine_patches_t &>);
+static_assert(!std::is_default_constructible_v<coarse_fine_patch_writer_t>);
+static_assert(!std::is_copy_constructible_v<coarse_fine_patch_writer_t>);
+static_assert(!std::is_aggregate_v<coarse_fine_patch_writer_t>);
 static_assert(std::is_same_v<decltype((std::declval<const group_buffers_t &>()
                                            .rk.value()
                                            .fill_patches->crse)),

@@ -4,12 +4,9 @@
 #include "internal.hxx"
 
 #include "config/stages.hxx"
-#include "comm/rk_band_placement_inside.hxx"
+#include "comm/coarse_fine_placement_inside.hxx"
 #include <carpetx.hxx>
 
-#include <AMReX_FabArrayBase.H>
-#include <AMReX_Geometry.H>
-#include <AMReX_Interpolater.H>
 #include <AMReX_MultiFab.H>
 #include <AMReX_Periodicity.H>
 
@@ -27,7 +24,8 @@ struct fill_site_t {
 
 class rk_sources_t {
 public:
-  rk_sources_t(const rk_band_layout_t &layout, int numvars, stage_range stages);
+  rk_sources_t(const coarse_fine_layout_t &layout, int numvars,
+               stage_range stages);
 
   struct store_t {
     rk_sources_t &bands;
@@ -61,18 +59,6 @@ private:
   std::optional<rat64> parent_step_;
   int stages_stored_ = 0;
 };
-
-struct rk_fill_patches_t {
-  rk_fill_patches_t(const rk_band_layout_t &layout, int numvars);
-
-  amrex::MultiFab crse, fine;
-  amrex::BoxArray footprint;
-};
-
-const amrex::FabArrayBase::FPinfo &
-rk_fill_fpinfo(const amrex::FabArrayBase &fine,
-               amrex::Interpolater *interpolator, const amrex::Geometry &fgeom,
-               const amrex::Geometry &cgeom);
 
 } // namespace CarpetX
 

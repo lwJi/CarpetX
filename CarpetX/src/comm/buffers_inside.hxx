@@ -5,7 +5,7 @@
 
 #include "config/stages.hxx"
 #include "hierarchy/model.hxx"
-#include "comm/rk_band_placement_inside.hxx"
+#include "comm/coarse_fine_placement_inside.hxx"
 #include "comm/rk_bands_inside.hxx"
 #include <carpetx.hxx>
 
@@ -64,20 +64,22 @@ public:
   }
 };
 
-class rk_fill_patch_writer_t;
-using sealed_rk_fill_patches_t =
-    written_by<rk_fill_patches_t, rk_fill_patch_writer_t>;
+class coarse_fine_patch_writer_t;
+using sealed_coarse_fine_patches_t =
+    written_by<coarse_fine_patches_t, coarse_fine_patch_writer_t>;
 
-class rk_fill_patch_writer_t {
-  rk_fill_patch_writer_t() = default;
+class coarse_fine_patch_writer_t {
+  coarse_fine_patch_writer_t() = default;
   friend void FillRKBoundary(level_t child, std::span<const gi_t> states,
                              stage_t completed, const std::string &event);
 
 public:
-  rk_fill_patch_writer_t(const rk_fill_patch_writer_t &) = delete;
-  rk_fill_patch_writer_t &operator=(const rk_fill_patch_writer_t &) = delete;
+  coarse_fine_patch_writer_t(const coarse_fine_patch_writer_t &) = delete;
+  coarse_fine_patch_writer_t &
+  operator=(const coarse_fine_patch_writer_t &) = delete;
 
-  rk_fill_patches_t &open(const sealed_rk_fill_patches_t &sealed) const {
+  coarse_fine_patches_t &
+  open(const sealed_coarse_fine_patches_t &sealed) const {
     return sealed.open(*this);
   }
 };
@@ -105,13 +107,13 @@ public:
 };
 
 struct rk_buffers_t {
-  rk_buffers_t(const rk_band_layout_t &layout, const int numvars,
+  rk_buffers_t(const coarse_fine_layout_t &layout, const int numvars,
                const stage_range stages)
       : sources(std::in_place, layout, numvars, stages),
         fill_patches(std::in_place, layout, numvars) {}
 
   sealed_rk_sources_t sources;
-  sealed_rk_fill_patches_t fill_patches;
+  sealed_coarse_fine_patches_t fill_patches;
 };
 
 struct group_buffers_t {

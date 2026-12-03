@@ -1,4 +1,4 @@
-#include "comm/rk_band_placement_inside.hxx"
+#include "comm/coarse_fine_placement_inside.hxx"
 
 #include <carpetx.hxx>
 
@@ -7,7 +7,10 @@
 #include <AMReX_BoxList.H>
 #include <AMReX_DistributionMapping.H>
 #include <AMReX_FabArrayBase.H>
+#include <AMReX_Geometry.H>
 #include <AMReX_IntVect.H>
+#include <AMReX_Interpolater.H>
+#include <AMReX_MultiFab.H>
 #include <AMReX_Vector.H>
 
 #include <algorithm>
@@ -20,12 +23,12 @@ namespace CarpetX {
 
 namespace {
 
-struct band_cut_t {
+struct rank_cut_t {
   amrex::BoxArray fine;
   amrex::DistributionMapping owner;
 };
 
-band_cut_t cut_by_child_rank(const amrex::BoxArray &gba,
+rank_cut_t cut_by_child_rank(const amrex::BoxArray &gba,
                              const amrex::DistributionMapping &dm,
                              const amrex::IntVect &nghost,
                              const amrex::Box &domain) {
@@ -60,7 +63,19 @@ amrex::BoxArray coarsened(const amrex::BoxArray &fine,
 
 } // namespace
 
-rk_band_layout_t rk_band_cuts_t::layout_of(
+const amrex::FabArrayBase::FPinfo &
+coarse_fine_fpinfo(const amrex::FabArrayBase &fine,
+                   amrex::Interpolater *const interpolator,
+                   const amrex::Geometry &fgeom, const amrex::Geometry &cgeom) {
+  const amrex::IntVect ratio{2, 2, 2};
+  const amrex::EB2::IndexSpace *const index_space = nullptr;
+  const amrex::InterpolaterBoxCoarsener &coarsener =
+      interpolator->BoxCoarsener(ratio);
+  return amrex::FabArrayBase::TheFPinfo(fine, fine, fine.nGrowVect(), coarsener,
+                                        fgeom, cgeom, index_space);
+}
+
+coarse_fine_layout_t coarse_fine_cuts_t::layout_of(
     const amrex::FabArrayBase::FPinfo &fp, const amrex::BoxArray &gba,
     const amrex::DistributionMapping &dm, const amrex::IntVect &nghost) {
   assert(!fp.ba_crse_patch.empty());
@@ -77,7 +92,7 @@ rk_band_layout_t rk_band_cuts_t::layout_of(
            made.domain == domain;
   });
   if (cut == cuts_.end()) {
-    const band_cut_t by_rank = cut_by_child_rank(gba, dm, nghost, domain);
+    const rank_cut_t by_rank = cut_by_child_rank(gba, dm, nghost, domain);
     assert(by_rank.owner.size() == by_rank.fine.size());
     assert(by_rank.fine.contains(fp.ba_fine_patch));
     assert(fp.ba_fine_patch.contains(by_rank.fine));
@@ -92,6 +107,16 @@ rk_band_layout_t rk_band_cuts_t::layout_of(
           *fp.fact_crse_patch,
           *fp.fact_fine_patch,
           fp.ba_fine_patch};
+}
+
+coarse_fine_patches_t::coarse_fine_patches_t(const coarse_fine_layout_t &layout,
+                                             const int numvars)
+    : crse(layout.crse, layout.owner, numvars, 0, amrex::MFInfo(),
+           layout.crse_factory),
+      fine(layout.fine, layout.owner, numvars, 0, amrex::MFInfo(),
+           layout.fine_factory),
+      footprint(layout.footprint) {
+  assert(!layout.crse.empty());
 }
 
 } // namespace CarpetX

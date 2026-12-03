@@ -292,8 +292,8 @@ void rk_dense_output(amrex::MultiFab &crse_patch,
 }
 
 [[maybe_unused]] bool
-bands_match_footprint(const std::optional<rk_buffers_t> &rk,
-                      const amrex::FabArrayBase::FPinfo &fp) {
+layout_matches_footprint(const std::optional<rk_buffers_t> &rk,
+                         const amrex::FabArrayBase::FPinfo &fp) {
   if (!rk)
     return fp.ba_crse_patch.empty();
   return rk->fill_patches->footprint == fp.ba_fine_patch;
@@ -406,7 +406,7 @@ void FillRKBoundary(const level_t child, const std::span<const gi_t> states,
 
   task_manager tasks1;
   task_manager tasks2;
-  const rk_fill_patch_writer_t filling;
+  const coarse_fine_patch_writer_t filling;
 
   for (const gi_t gi : states) {
     const GroupData &groupdata = leveldata.group(gi);
@@ -423,14 +423,14 @@ void FillRKBoundary(const level_t child, const std::span<const gi_t> states,
       continue;
 
     const std::optional<rk_buffers_t> &rk = buffers_of(leveldata, gi).rk;
-    assert(bands_match_footprint(
-        rk,
-        rk_fill_fpinfo(mfab, interpolator_of(groupdata.record), fgeom, cgeom)));
+    assert(layout_matches_footprint(
+        rk, coarse_fine_fpinfo(mfab, interpolator_of(groupdata.record), fgeom,
+                               cgeom)));
     if (!rk)
       continue;
     const rk_sources_t::sources_t src =
         rk->sources.get().sources(coarseleveldata.iteration(), {child, gi});
-    rk_fill_patches_t &patches = filling.open(rk->fill_patches);
+    coarse_fine_patches_t &patches = filling.open(rk->fill_patches);
     amrex::MultiFab &crse_patch = patches.crse;
     amrex::MultiFab &fine_patch = patches.fine;
 
