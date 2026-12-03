@@ -291,14 +291,6 @@ void rk_dense_output(amrex::MultiFab &crse_patch,
   }
 }
 
-[[maybe_unused]] bool
-layout_matches_footprint(const std::optional<rk_buffers_t> &rk,
-                         const amrex::FabArrayBase::FPinfo &fp) {
-  if (!rk)
-    return fp.ba_crse_patch.empty();
-  return rk->fill_patches->footprint == fp.ba_fine_patch;
-}
-
 } // namespace
 
 void StoreRKOldState(const level_t level,
@@ -324,12 +316,11 @@ void StoreRKOldState(const level_t level,
                   CCTK_FullGroupName(gi.index()));
     if (!child)
       continue;
-    const std::optional<rk_buffers_t> &rk =
-        buffers_of(patchdata.level(*child), gi).rk;
-    if (!rk)
+    const std::optional<sealed_rk_sources_t> &sources =
+        buffers_of(patchdata.level(*child), gi).rk_sources;
+    if (!sources)
       continue;
-    stores.push_back(
-        {storing.open(rk->sources), groupdata.timelevel(tl).mfab()});
+    stores.push_back({storing.open(*sources), groupdata.timelevel(tl).mfab()});
   }
 
   rk_sources_t::store_old(stores, period, leveldata.iteration());
@@ -355,13 +346,13 @@ void StoreRKStage(const level_t level, const std::span<const gi_t> var_groups,
   std::vector<rk_sources_t::store_t> stores;
 
   for (size_t i = 0; i < var_groups.size(); ++i) {
-    const std::optional<rk_buffers_t> &rk =
-        buffers_of(childleveldata, var_groups[i]).rk;
+    const std::optional<sealed_rk_sources_t> &sources =
+        buffers_of(childleveldata, var_groups[i]).rk_sources;
     const GroupData &rhs_groupdata = leveldata.group(rhs_groups[i]);
-    if (!rk)
+    if (!sources)
       continue;
     stores.push_back(
-        {storing.open(rk->sources), rhs_groupdata.timelevel(tl_t{0}).mfab()});
+        {storing.open(*sources), rhs_groupdata.timelevel(tl_t{0}).mfab()});
   }
 
   rk_sources_t::store_stage(stores, stage, period,
@@ -412,8 +403,6 @@ void FillRKBoundary(const level_t child, const std::span<const gi_t> states,
     const GroupData &groupdata = leveldata.group(gi);
     const GroupData &coarsegroupdata = coarseleveldata.group(gi);
     assert(coarsegroupdata.record.numvars == groupdata.record.numvars);
-    // Only integrated groups have bands, and only for them does the
-    // subcycling SYNC leave the coarse-fine ghosts to this function
     assert(group_is_integrated(gi));
 
     amrex::MultiFab &mfab = scopes.mfab(child, gi, rk_tl);
@@ -422,15 +411,18 @@ void FillRKBoundary(const level_t child, const std::span<const gi_t> states,
     if (mfab.nGrowVect().max() == 0)
       continue;
 
-    const std::optional<rk_buffers_t> &rk = buffers_of(leveldata, gi).rk;
+    const group_buffers_t &buffers = buffers_of(leveldata, gi);
     assert(layout_matches_footprint(
-        rk, coarse_fine_fpinfo(mfab, interpolator_of(groupdata.record), fgeom,
-                               cgeom)));
-    if (!rk)
+        buffers.coarse_fine,
+        coarse_fine_fpinfo(mfab, interpolator_of(groupdata.record), fgeom,
+                           cgeom)));
+    if (!buffers.coarse_fine)
       continue;
     const rk_sources_t::sources_t src =
-        rk->sources.get().sources(coarseleveldata.iteration(), {child, gi});
-    coarse_fine_patches_t &patches = filling.open(rk->fill_patches);
+        buffers.rk_sources.value().get().sources(coarseleveldata.iteration(),
+                                                 {child, gi});
+    coarse_fine_patches_t &patches =
+        filling.open(buffers.coarse_fine->patches.value());
     amrex::MultiFab &crse_patch = patches.crse;
     amrex::MultiFab &fine_patch = patches.fine;
 

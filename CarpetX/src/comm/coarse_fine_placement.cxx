@@ -6,6 +6,7 @@
 #include <AMReX_BoxArray.H>
 #include <AMReX_BoxList.H>
 #include <AMReX_DistributionMapping.H>
+#include <AMReX_FArrayBox.H>
 #include <AMReX_FabArrayBase.H>
 #include <AMReX_Geometry.H>
 #include <AMReX_IntVect.H>
@@ -80,8 +81,10 @@ coarse_fine_layout_t coarse_fine_cuts_t::layout_of(
     const amrex::DistributionMapping &dm, const amrex::IntVect &nghost) {
   assert(!fp.ba_crse_patch.empty());
   assert(fp.ba_crse_patch.size() == fp.ba_fine_patch.size());
-  assert(fp.fact_crse_patch);
-  assert(fp.fact_fine_patch);
+  assert(
+      dynamic_cast<const amrex::FArrayBoxFactory *>(fp.fact_crse_patch.get()));
+  assert(
+      dynamic_cast<const amrex::FArrayBoxFactory *>(fp.fact_fine_patch.get()));
   assert(fp.ba_fine_patch.ixType() == gba.ixType());
   assert(dm.size() == gba.size());
   assert(fp.m_coarsener);
@@ -96,26 +99,24 @@ coarse_fine_layout_t coarse_fine_cuts_t::layout_of(
     assert(by_rank.owner.size() == by_rank.fine.size());
     assert(by_rank.fine.contains(fp.ba_fine_patch));
     assert(fp.ba_fine_patch.contains(by_rank.fine));
-    cuts_.push_back({gba, dm, nghost, domain, by_rank.fine, by_rank.owner});
+    cuts_.push_back({gba, dm, nghost, domain, by_rank.fine, by_rank.owner, {}});
     cut = std::prev(cuts_.end());
   }
-  const amrex::BoxArray crse = coarsened(cut->fine, *fp.m_coarsener);
-  assert(crse.size() == cut->fine.size());
-  return {crse,
-          cut->fine,
-          cut->owner,
-          *fp.fact_crse_patch,
-          *fp.fact_fine_patch,
-          fp.ba_fine_patch};
+  const amrex::BoxArray made = coarsened(cut->fine, *fp.m_coarsener);
+  assert(made.size() == cut->fine.size());
+  auto crse =
+      std::find(cut->crse_handed_out.begin(), cut->crse_handed_out.end(), made);
+  if (crse == cut->crse_handed_out.end()) {
+    cut->crse_handed_out.push_back(made);
+    crse = std::prev(cut->crse_handed_out.end());
+  }
+  return {*crse, cut->fine, cut->owner, fp.ba_fine_patch};
 }
 
 coarse_fine_patches_t::coarse_fine_patches_t(const coarse_fine_layout_t &layout,
                                              const int numvars)
-    : crse(layout.crse, layout.owner, numvars, 0, amrex::MFInfo(),
-           layout.crse_factory),
-      fine(layout.fine, layout.owner, numvars, 0, amrex::MFInfo(),
-           layout.fine_factory),
-      footprint(layout.footprint) {
+    : crse(layout.crse, layout.owner, numvars, 0),
+      fine(layout.fine, layout.owner, numvars, 0) {
   assert(!layout.crse.empty());
 }
 

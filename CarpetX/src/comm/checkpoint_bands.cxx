@@ -71,10 +71,10 @@ checkpoint_bands(const level_t level, const gi_t gi, const rat64 parent_step) {
     return {};
   const group_buffers_t &childbuffers = buffers_of(driver().level(*child), gi);
   const std::optional<sealed_flux_buffers_t> &flux = childbuffers.flux;
-  const std::optional<rk_buffers_t> &rk = childbuffers.rk;
+  const std::optional<sealed_rk_sources_t> &sources = childbuffers.rk_sources;
   return list_bands<checkpoint_band_t>(
       flux ? &flux->get().reg : nullptr,
-      rk ? rk->sources.get().stored(parent_step) : std::nullopt);
+      sources ? sources->get().stored(parent_step) : std::nullopt);
 }
 
 std::vector<restore_band_t> restore_bands(const level_t level, const gi_t gi,
@@ -87,12 +87,12 @@ std::vector<restore_band_t> restore_bands(const level_t level, const gi_t gi,
   const rk_source_writer_t storing;
   const group_buffers_t &childbuffers = buffers_of(driver().level(*child), gi);
   const std::optional<sealed_flux_buffers_t> &flux = childbuffers.flux;
-  const std::optional<rk_buffers_t> &rk = childbuffers.rk;
+  const std::optional<sealed_rk_sources_t> &sources = childbuffers.rk_sources;
   return list_bands<restore_band_t>(
       flux ? &writing.open(*flux).reg : nullptr,
-      rk ? std::optional<rk_sources_t::slots_t>(
-               storing.open(rk->sources).restore(parent_step))
-         : std::nullopt);
+      sources ? std::optional<rk_sources_t::slots_t>(
+                    storing.open(*sources).restore(parent_step))
+              : std::nullopt);
 }
 
 } // namespace CarpetX

@@ -106,19 +106,15 @@ public:
   }
 };
 
-struct rk_buffers_t {
-  rk_buffers_t(const coarse_fine_layout_t &layout, const int numvars,
-               const stage_range stages)
-      : sources(std::in_place, layout, numvars, stages),
-        fill_patches(std::in_place, layout, numvars) {}
-
-  sealed_rk_sources_t sources;
-  sealed_coarse_fine_patches_t fill_patches;
+struct coarse_fine_buffers_t {
+  coarse_fine_layout_t layout;
+  std::optional<sealed_coarse_fine_patches_t> patches;
 };
 
 struct group_buffers_t {
   std::optional<sealed_flux_buffers_t> flux;
-  std::optional<rk_buffers_t> rk;
+  std::optional<coarse_fine_buffers_t> coarse_fine;
+  std::optional<sealed_rk_sources_t> rk_sources;
 };
 
 struct level_buffers_t {
@@ -131,6 +127,10 @@ const level_buffers_t &buffers_of(const GHExt::PatchData::LevelData &leveldata);
 const group_buffers_t &
 buffers_of(const GHExt::PatchData::LevelData &leveldata, gi_t gi,
            std::source_location site = std::source_location::current());
+
+bool layout_matches_footprint(
+    const std::optional<coarse_fine_buffers_t> &coarse_fine,
+    const amrex::FabArrayBase::FPinfo &fp);
 
 } // namespace CarpetX
 

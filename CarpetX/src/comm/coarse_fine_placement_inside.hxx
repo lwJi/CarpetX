@@ -8,9 +8,7 @@
 #include <AMReX_Box.H>
 #include <AMReX_BoxArray.H>
 #include <AMReX_DistributionMapping.H>
-#include <AMReX_FArrayBox.H>
 #include <AMReX_FabArrayBase.H>
-#include <AMReX_FabFactory.H>
 #include <AMReX_Geometry.H>
 #include <AMReX_IntVect.H>
 #include <AMReX_Interpolater.H>
@@ -23,7 +21,6 @@ namespace CarpetX {
 struct coarse_fine_layout_t {
   amrex::BoxArray crse, fine;
   amrex::DistributionMapping owner;
-  const amrex::FabFactory<amrex::FArrayBox> &crse_factory, &fine_factory;
   amrex::BoxArray footprint;
 };
 
@@ -42,6 +39,7 @@ private:
     amrex::Box domain;
     amrex::BoxArray fine;
     amrex::DistributionMapping owner;
+    std::vector<amrex::BoxArray> crse_handed_out;
   };
   std::vector<cut_t> cuts_;
 };
@@ -50,7 +48,6 @@ struct coarse_fine_patches_t {
   coarse_fine_patches_t(const coarse_fine_layout_t &layout, int numvars);
 
   amrex::MultiFab crse, fine;
-  amrex::BoxArray footprint;
 };
 
 const amrex::FabArrayBase::FPinfo &
