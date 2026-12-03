@@ -26,9 +26,11 @@
 
 #include <cassert>
 #include <functional>
+#include <memory>
 #include <optional>
 #include <span>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace CarpetX {
@@ -69,7 +71,7 @@ void error_if_parent_invalid(const GHExt::PatchData::LevelData &leveldata,
            .hint = hint});
 }
 
-void prolongate_from_parent(task_manager &tasks2, task_manager &tasks3,
+void prolongate_from_parent(task_manager &tasks2,
                             const GHExt::PatchData::LevelData &leveldata,
                             const gi_t gi, const tl_t tl, amrex::MultiFab &mfab,
                             const bool do_sync,
@@ -88,14 +90,37 @@ void prolongate_from_parent(task_manager &tasks2, task_manager &tasks3,
   if (mfab.nGrowVect().max() == 0)
     return;
 
+  const std::optional<coarse_fine_buffers_t> &coarse_fine =
+      buffers_of(leveldata, gi).coarse_fine;
   assert(layout_matches_footprint(
-      buffers_of(leveldata, gi).coarse_fine,
-      coarse_fine_fpinfo(mfab, interpolator_of(groupdata.record), fgeom,
-                         cgeom)));
+      coarse_fine, coarse_fine_fpinfo(mfab, interpolator_of(groupdata.record),
+                                      fgeom, cgeom)));
+  if (!coarse_fine) {
+    if (do_sync)
+      FillPatch_Sync(tasks2, mfab, fgeom);
+    return;
+  }
 
-  FillPatch_Prolongate(tasks2, tasks3, groupdata, coarsegroupdata, mfab,
-                       coarsegroupdata.timelevel(tl).mfab(), fgeom, cgeom,
+  const coarse_fine_layout_t &layout = coarse_fine->layout;
+  const int ncomps = mfab.nComp();
+  const bool blend = cmfab_old && w_new != CCTK_REAL(1);
+  std::shared_ptr<coarse_fine_patches_t> patches =
+      std::make_shared<coarse_fine_patches_t>(layout, ncomps);
+  std::shared_ptr<amrex::MultiFab> crse_patch_old =
+      blend ? std::make_shared<amrex::MultiFab>(layout.crse, layout.owner,
+                                                ncomps, 0)
+            : nullptr;
+
+  FillPatch_Prolongate(tasks2, groupdata, coarsegroupdata, mfab,
+                       coarsegroupdata.timelevel(tl).mfab(), patches->crse,
+                       patches->fine, crse_patch_old.get(), fgeom, cgeom,
                        do_sync, cmfab_old, w_new);
+  tasks2.submit_serially(
+      [patches = std::move(patches),
+       crse_patch_old = std::move(crse_patch_old)]() mutable {
+        patches.reset();
+        crse_patch_old.reset();
+      });
 }
 
 static std::vector<gi_t> reprolongate_groups() {
@@ -157,7 +182,6 @@ static std::vector<level_run_t> ProlongateGhosts_impl(
 
   task_manager tasks1;
   task_manager tasks2;
-  task_manager tasks3;
 
   for (const gi_t gi : groups) {
     loop_serially(window, [&](auto &restrict leveldata) {
@@ -170,9 +194,8 @@ static std::vector<level_run_t> ProlongateGhosts_impl(
 
       for (const tl_t tl : fill_tls) {
         error_if_parent_invalid(leveldata, gi, tl, prolongation_label.c_str());
-        tasks1.submit_serially([&tasks2, &tasks3, &leveldata, &scopes, gi,
-                                tl]() {
-          prolongate_from_parent(tasks2, tasks3, leveldata, gi, tl,
+        tasks1.submit_serially([&tasks2, &leveldata, &scopes, gi, tl]() {
+          prolongate_from_parent(tasks2, leveldata, gi, tl,
                                  scopes.mfab(leveldata.level, gi, tl), false);
         });
       }
@@ -182,8 +205,6 @@ static std::vector<level_run_t> ProlongateGhosts_impl(
   tasks1.run_tasks_serially();
   synchronize();
   tasks2.run_tasks_serially();
-  synchronize();
-  tasks3.run_tasks_serially();
   synchronize();
 
   scopes.close();

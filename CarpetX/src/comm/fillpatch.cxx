@@ -60,14 +60,13 @@ void FillPatch_Sync(task_manager &tasks2, MultiFab &mfab,
 }
 
 void FillPatch_Prolongate(
-    task_manager &tasks2, task_manager &tasks3,
+    task_manager &tasks2,
     const GHExt::PatchData::LevelData::GroupData &groupdata,
     const GHExt::PatchData::LevelData::GroupData &coarsegroupdata,
-    MultiFab &mfab, const MultiFab &cmfab, const Geometry &fgeom,
+    MultiFab &mfab, const MultiFab &cmfab, MultiFab &crse_patch,
+    MultiFab &fine_patch, MultiFab *const crse_patch_old, const Geometry &fgeom,
     const Geometry &cgeom, const bool do_sync, const MultiFab *const cmfab_old,
     const CCTK_REAL w_new) {
-  Interpolater *const mapper = interpolator_of(groupdata.record);
-
   const IntVect &nghosts = mfab.nGrowVect();
   if (nghosts.max() == 0)
     return;
@@ -78,91 +77,45 @@ void FillPatch_Prolongate(
   const bool do_blend = cmfab_old && w_new != CCTK_REAL(1);
 
   const int ncomps = mfab.nComp();
-  const IntVect ratio{2, 2, 2};
-  const EB2::IndexSpace *const index_space = nullptr;
-
-  const InterpolaterBoxCoarsener &coarsener = mapper->BoxCoarsener(ratio);
-
-  const FabArrayBase::FPinfo &fpc = FabArrayBase::TheFPinfo(
-      mfab, mfab, nghosts, coarsener, fgeom, cgeom, index_space);
+  assert(do_blend == (crse_patch_old != nullptr));
 
   // Same-level ghost exchange (only when do_sync)
   if (do_sync)
     mfab.FillBoundary_nowait(0, mfab.nComp(), mfab.nGrowVect(),
                              fgeom.periodicity());
 
-  if (fpc.ba_crse_patch.empty()) {
-    // There is no coarser level for our boundaries, i.e. there is no
-    // prolongation.
+  mf_set_domain_bndry(crse_patch, cgeom);
 
-    if (do_sync)
-      tasks2.submit_serially([&mfab]() { mfab.FillBoundary_finish(); });
-    return;
-  }
+  crse_patch.ParallelCopy_nowait(cmfab, 0, 0, ncomps, IntVect{0},
+                                 crse_patch.nGrowVect(), cgeom.periodicity());
 
-  // Copy parts of coarse grid into temporary buffer
-  MultiFab *const mfab_crse_patch_ptr =
-      new MultiFab(make_mf_crse_patch<MultiFab>(fpc, ncomps));
-  MultiFab &mfab_crse_patch = *mfab_crse_patch_ptr;
-  mf_set_domain_bndry(mfab_crse_patch, cgeom);
-
-  // This is not local
-  mfab_crse_patch.ParallelCopy_nowait(
-      cmfab, 0, 0, ncomps, IntVect{0} /* don't use coarse ghosts */,
-      mfab_crse_patch.nGrowVect(), cgeom.periodicity());
-
-  // Optionally copy the old coarse snapshot into a sibling buffer, to be
-  // blended with the new one before interpolation. Same lifetime/delete
-  // pattern as mfab_crse_patch; its copy is overlapped with the one above.
-  MultiFab *mfab_crse_patch_old_ptr = nullptr;
   if (do_blend) {
-    mfab_crse_patch_old_ptr =
-        new MultiFab(make_mf_crse_patch<MultiFab>(fpc, ncomps));
-    mf_set_domain_bndry(*mfab_crse_patch_old_ptr, cgeom);
-    mfab_crse_patch_old_ptr->ParallelCopy_nowait(
-        *cmfab_old, 0, 0, ncomps, IntVect{0} /* don't use coarse ghosts */,
-        mfab_crse_patch_old_ptr->nGrowVect(), cgeom.periodicity());
+    mf_set_domain_bndry(*crse_patch_old, cgeom);
+    crse_patch_old->ParallelCopy_nowait(*cmfab_old, 0, 0, ncomps, IntVect{0},
+                                        crse_patch_old->nGrowVect(),
+                                        cgeom.periodicity());
   }
 
-  tasks2.submit_serially([&tasks3, &groupdata, &coarsegroupdata, &mfab, &cgeom,
-                          &fgeom, &fpc, mfab_crse_patch_ptr,
-                          mfab_crse_patch_old_ptr, w_new, do_sync]() {
+  tasks2.submit_serially([&groupdata, &coarsegroupdata, &mfab, &cgeom, &fgeom,
+                          &crse_patch, &fine_patch, crse_patch_old, w_new,
+                          do_sync]() {
     const int ncomps = mfab.nComp();
-    MultiFab &mfab_crse_patch = *mfab_crse_patch_ptr;
 
     // Finish same-level sync (only when do_sync)
     if (do_sync)
       mfab.FillBoundary_finish();
 
-    // Finish copying parts of coarse grid into temporary buffer
-    mfab_crse_patch.ParallelCopy_finish();
+    crse_patch.ParallelCopy_finish();
 
-    // Blend the new and old coarse snapshots in place, in physical time, before
-    // applying boundary conditions: applying the (linear) coarse BC after the
-    // blend is equivalent to blending the BCs and keeps a single code path.
-    if (mfab_crse_patch_old_ptr) {
-      MultiFab &mfab_crse_patch_old = *mfab_crse_patch_old_ptr;
-      mfab_crse_patch_old.ParallelCopy_finish();
+    if (crse_patch_old) {
+      crse_patch_old->ParallelCopy_finish();
       const CCTK_REAL w_old = CCTK_REAL(1) - w_new;
-      // dst = w_new*new + w_old*old  (elementwise, in place)
-      MultiFab::LinComb(mfab_crse_patch, w_new, mfab_crse_patch, 0, w_old,
-                        mfab_crse_patch_old, 0, 0, ncomps, IntVect{0});
-      delete mfab_crse_patch_old_ptr;
+      MultiFab::LinComb(crse_patch, w_new, crse_patch, 0, w_old,
+                        *crse_patch_old, 0, 0, ncomps, IntVect{0});
     }
 
-    MultiFab *const mfab_fine_patch_ptr =
-        new MultiFab(make_mf_fine_patch<MultiFab>(fpc, ncomps));
-    MultiFab &mfab_fine_patch = *mfab_fine_patch_ptr;
-
-    Prolongate_Start(groupdata, coarsegroupdata, mfab, mfab_crse_patch,
-                     mfab_fine_patch, fgeom, cgeom);
-
-    delete mfab_crse_patch_ptr;
-
-    tasks3.submit_serially([&mfab, mfab_fine_patch_ptr]() {
-      Prolongate_Finish(mfab);
-      delete mfab_fine_patch_ptr;
-    });
+    Prolongate_WithinRank(groupdata, coarsegroupdata, mfab, crse_patch,
+                          fine_patch, fgeom, cgeom);
   });
 }
 
@@ -215,17 +168,6 @@ void copy_within_rank(MultiFab &mfab, const MultiFab &fine_patch) {
 }
 } // namespace
 
-void Prolongate_Start(
-    const GHExt::PatchData::LevelData::GroupData &groupdata,
-    const GHExt::PatchData::LevelData::GroupData &coarsegroupdata,
-    MultiFab &mfab, MultiFab &crse_patch, MultiFab &fine_patch,
-    const Geometry &fgeom, const Geometry &cgeom) {
-  interpolate_to_fine_patch(groupdata, coarsegroupdata, mfab, crse_patch,
-                            fine_patch, fgeom, cgeom);
-  mfab.ParallelCopy_nowait(fine_patch, 0, 0, mfab.nComp(), IntVect{0},
-                           mfab.nGrowVect());
-}
-
 void Prolongate_WithinRank(
     const GHExt::PatchData::LevelData::GroupData &groupdata,
     const GHExt::PatchData::LevelData::GroupData &coarsegroupdata,
@@ -234,11 +176,6 @@ void Prolongate_WithinRank(
   interpolate_to_fine_patch(groupdata, coarsegroupdata, mfab, crse_patch,
                             fine_patch, fgeom, cgeom);
   copy_within_rank(mfab, fine_patch);
-}
-
-void Prolongate_Finish(MultiFab &mfab) {
-  // Finish copying fine buffer into destination
-  mfab.ParallelCopy_finish();
 }
 
 void FillPatch_NewLevel(

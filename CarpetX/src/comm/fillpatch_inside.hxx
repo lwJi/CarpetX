@@ -14,21 +14,14 @@ void FillPatch_Sync(task_manager &tasks2, amrex::MultiFab &mfab,
                     const amrex::Geometry &geom);
 
 void FillPatch_Prolongate(
-    task_manager &tasks2, task_manager &tasks3,
+    task_manager &tasks2,
     const GHExt::PatchData::LevelData::GroupData &groupdata,
     const GHExt::PatchData::LevelData::GroupData &coarsegroupdata,
     amrex::MultiFab &mfab, const amrex::MultiFab &cmfab,
-    const amrex::Geometry &fgeom, const amrex::Geometry &cgeom, bool do_sync,
+    amrex::MultiFab &crse_patch, amrex::MultiFab &fine_patch,
+    amrex::MultiFab *crse_patch_old, const amrex::Geometry &fgeom,
+    const amrex::Geometry &cgeom, bool do_sync,
     const amrex::MultiFab *cmfab_old = nullptr, CCTK_REAL w_new = 1);
-
-void Prolongate_Start(
-    const GHExt::PatchData::LevelData::GroupData &groupdata,
-    const GHExt::PatchData::LevelData::GroupData &coarsegroupdata,
-    amrex::MultiFab &mfab, amrex::MultiFab &crse_patch,
-    amrex::MultiFab &fine_patch, const amrex::Geometry &fgeom,
-    const amrex::Geometry &cgeom);
-
-void Prolongate_Finish(amrex::MultiFab &mfab);
 
 void Prolongate_WithinRank(
     const GHExt::PatchData::LevelData::GroupData &groupdata,
