@@ -93,6 +93,8 @@ level_buffers_ptr make_level_buffers(const level_t level,
   const int numgroups = CCTK_NumGroups();
   buffers->groups.resize(numgroups);
   coarse_fine_cuts_t level_cuts;
+  const amrex::MultiFab keeps_fpinfo_cached_between_groups(
+      ba, dm, 1, 0, amrex::MFInfo().SetAlloc(false));
   for (const gi_t gi : index_range<gi_t>(gi_t{0}, gi_t{numgroups})) {
     const GHExt::GroupRecord &record = driver().record(gi);
     if (record.kind != group_kind::grid_function)
