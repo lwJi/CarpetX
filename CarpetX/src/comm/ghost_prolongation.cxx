@@ -100,9 +100,8 @@ void prolongate_from_parent(task_manager &tasks2,
   }
 
   FillPatch_Prolongate(tasks2, groupdata, coarsegroupdata, mfab,
-                       coarsegroupdata.timelevel(tl).mfab(), coarse_fine->crse,
-                       coarse_fine->fine, coarse_fine->owner, fgeom, cgeom,
-                       do_sync, cmfab_old, w_new);
+                       coarsegroupdata.timelevel(tl).mfab(), *coarse_fine,
+                       fgeom, cgeom, do_sync, cmfab_old, w_new);
 }
 
 static std::vector<gi_t> reprolongate_groups() {

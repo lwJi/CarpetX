@@ -277,6 +277,8 @@ class Applies(unittest.TestCase):
             "CarpetX/src/comm/boundary_conditions_impl_neg_neg_int.cxx",
             "CarpetX/src/comm/prolongate_3d_rf2_inside.hxx",
             "CarpetX/src/comm/prolongate_3d_rf2_impl_poly.cxx",
+            "CarpetX/src/comm/coarse_fine_placement.cxx",
+            "CarpetX/src/comm/coarse_fine_placement_inside.hxx",
         ]:
             for line in [self.INCLUDE, "#include <hierarchy/scopes.hxx>", "  #  include \"hierarchy/scopes.hxx\""]:
                 with self.subTest(name=name, line=line):
@@ -288,14 +290,14 @@ class Applies(unittest.TestCase):
                 self.assertEqual(reported(name, self.INCLUDE + "\n"), [])
 
     def test_a_header_of_a_stem_that_decides_is_reported_in_a_stem_that_applies(self):
-        for name in ["CarpetX/src/comm/fillpatch.cxx", "CarpetX/src/comm/boundary_conditions_impl.hxx", "CarpetX/src/comm/prolongate_3d_rf2_impl_poly.cxx"]:
+        for name in ["CarpetX/src/comm/fillpatch.cxx", "CarpetX/src/comm/boundary_conditions_impl.hxx", "CarpetX/src/comm/prolongate_3d_rf2_impl_poly.cxx", "CarpetX/src/comm/coarse_fine_placement.cxx"]:
             for line in ['#include "comm/restrict.hxx"', '#include "comm/outer_boundary.hxx"', "#include <comm/sync.hxx>", '#include "comm/buffers.hxx"', '#include "comm/nosuch_impl.hxx"']:
                 with self.subTest(name=name, line=line):
                     self.assertEqual(reported(name, line + "\n"), [("applies", line)])
 
     def test_a_header_of_a_stem_that_applies_passes(self):
         for name in ["CarpetX/src/comm/fillpatch.cxx", "CarpetX/src/comm/boundary_conditions_impl_neg_neg_int.cxx", "CarpetX/src/comm/prolongate_3d_rf2.cxx"]:
-            for line in ['#include "comm/fillpatch.hxx"', '#include "comm/boundary_conditions_inside.hxx"', '#include "comm/boundary_conditions_impl.hxx"', '#include "comm/prolongate_3d_rf2_inside.hxx"', "#include <comm/prolongate_3d_rf2_impl.hxx>"]:
+            for line in ['#include "comm/fillpatch.hxx"', '#include "comm/boundary_conditions_inside.hxx"', '#include "comm/boundary_conditions_impl.hxx"', '#include "comm/prolongate_3d_rf2_inside.hxx"', "#include <comm/prolongate_3d_rf2_impl.hxx>", '#include "comm/coarse_fine_placement_inside.hxx"']:
                 with self.subTest(name=name, line=line):
                     self.assertEqual(reported(name, line + "\n"), [])
 

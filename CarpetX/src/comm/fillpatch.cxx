@@ -64,13 +64,10 @@ void FillPatch_Prolongate(
     task_manager &tasks2,
     const GHExt::PatchData::LevelData::GroupData &groupdata,
     const GHExt::PatchData::LevelData::GroupData &coarsegroupdata,
-    MultiFab &mfab, const MultiFab &cmfab, const BoxArray &crse_boxes,
-    const BoxArray &fine_boxes, const DistributionMapping &owner,
+    MultiFab &mfab, const MultiFab &cmfab, const coarse_fine_layout_t &layout,
     const Geometry &fgeom, const Geometry &cgeom, const bool do_sync,
     const MultiFab *const cmfab_old, const CCTK_REAL w_new) {
-  const IntVect &nghosts = mfab.nGrowVect();
-  if (nghosts.max() == 0)
-    return;
+  assert(mfab.nGrowVect().max() > 0);
 
   // Time-blend: when an old coarse snapshot is provided and the weight is not
   // unity, the coarse patch is filled as w_new*cmfab + (1-w_new)*cmfab_old
@@ -78,12 +75,13 @@ void FillPatch_Prolongate(
   const bool do_blend = cmfab_old && w_new != CCTK_REAL(1);
 
   const int ncomps = mfab.nComp();
-  assert(!crse_boxes.empty());
+  assert(!layout.crse.empty());
   std::shared_ptr<MultiFab> crse_patch_ptr =
-      std::make_shared<MultiFab>(crse_boxes, owner, ncomps, 0);
+      std::make_shared<MultiFab>(layout.crse, layout.owner, ncomps, 0);
   std::shared_ptr<MultiFab> crse_patch_old =
-      do_blend ? std::make_shared<MultiFab>(crse_boxes, owner, ncomps, 0)
-               : nullptr;
+      do_blend
+          ? std::make_shared<MultiFab>(layout.crse, layout.owner, ncomps, 0)
+          : nullptr;
   MultiFab &crse_patch = *crse_patch_ptr;
 
   // Same-level ghost exchange (only when do_sync)
@@ -104,8 +102,9 @@ void FillPatch_Prolongate(
   }
 
   tasks2.submit_serially([&groupdata, &coarsegroupdata, &mfab, &cgeom, &fgeom,
-                          fine_boxes, owner, crse_patch_ptr, crse_patch_old,
-                          w_new, do_sync]() mutable {
+                          fine_boxes = layout.fine, owner = layout.owner,
+                          crse_patch_ptr, crse_patch_old, w_new,
+                          do_sync]() mutable {
     const int ncomps = mfab.nComp();
     MultiFab &crse_patch = *crse_patch_ptr;
 

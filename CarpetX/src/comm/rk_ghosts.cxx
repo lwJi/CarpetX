@@ -408,7 +408,6 @@ void FillRKBoundary(const level_t child, const std::span<const gi_t> states,
 
     amrex::MultiFab &mfab = scopes.mfab(child, gi, rk_tl);
 
-    // As in FillPatch_Prolongate: without ghosts there is nothing to fill
     if (mfab.nGrowVect().max() == 0)
       continue;
 

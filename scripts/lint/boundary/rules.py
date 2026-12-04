@@ -217,7 +217,7 @@ CLOCK_FILES = (layer_path("hierarchy", "clock.cxx"),)
 CLOCK_FIELD = r"(\.|->)\s*cctk_(iteration|time|delta_time|timefac)\b"
 CLOCK_WORD = re.compile(rf"{CLOCK_FIELD}\s*([-+*/]?=(?!=)|\+\+|--)|(\+\+|--)\s*[\w.()\->]*{CLOCK_FIELD}")
 APPLIES_LAYER = "comm"
-APPLIES_STEMS = ("fillpatch", "boundary_conditions", "prolongate_3d_rf2")
+APPLIES_STEMS = ("fillpatch", "boundary_conditions", "prolongate_3d_rf2", "coarse_fine_placement")
 assert set(APPLIES_STEMS) <= set(STEMS[APPLIES_LAYER]), APPLIES_STEMS
 APPLIES_WORD = re.compile(r'^\s*#\s*include\s*[<"](?:hierarchy/scopes|' + APPLIES_LAYER + r'/(\w+))\.hxx[>"]')
 SEES_ALL = layer_path("flesh", "compile_checks.cxx")
