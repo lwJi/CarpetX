@@ -25,6 +25,7 @@
 #include <carpetx.hxx>
 
 #include <functional>
+#include <memory>
 #include <optional>
 #include <source_location>
 #include <span>
@@ -537,6 +538,10 @@ static_assert(std::is_same_v<decltype(group_buffers_t::coarse_fine),
 static_assert(
     std::is_same_v<decltype(group_buffers_t::rk), std::optional<rk_buffers_t>>);
 static_assert(std::is_copy_assignable_v<coarse_fine_layout_t>);
+static_assert(std::is_same_v<decltype(coarse_fine_layout_t::keeps_crse_caches),
+                             std::shared_ptr<const amrex::MultiFab>>);
+static_assert(std::is_same_v<decltype(coarse_fine_layout_t::keeps_fine_caches),
+                             std::shared_ptr<const amrex::MultiFab>>);
 static_assert(std::is_same_v<decltype((std::declval<const group_buffers_t &>()
                                            .coarse_fine.value())),
                              const coarse_fine_layout_t &>);

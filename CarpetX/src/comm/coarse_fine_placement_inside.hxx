@@ -14,6 +14,7 @@
 #include <AMReX_Interpolater.H>
 #include <AMReX_MultiFab.H>
 
+#include <memory>
 #include <vector>
 
 namespace CarpetX {
@@ -22,6 +23,7 @@ struct coarse_fine_layout_t {
   amrex::BoxArray crse, fine;
   amrex::DistributionMapping owner;
   amrex::BoxArray footprint;
+  std::shared_ptr<const amrex::MultiFab> keeps_crse_caches, keeps_fine_caches;
 };
 
 class coarse_fine_cuts_t {
@@ -39,7 +41,12 @@ private:
     amrex::Box domain;
     amrex::BoxArray fine;
     amrex::DistributionMapping owner;
-    std::vector<amrex::BoxArray> crse_handed_out;
+    std::shared_ptr<const amrex::MultiFab> keeps_fine_caches;
+    struct crse_t {
+      amrex::BoxArray boxes;
+      std::shared_ptr<const amrex::MultiFab> keeps_caches;
+    };
+    std::vector<crse_t> crse_handed_out;
   };
   std::vector<cut_t> cuts_;
 };

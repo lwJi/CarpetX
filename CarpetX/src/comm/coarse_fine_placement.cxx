@@ -18,6 +18,7 @@
 #include <cassert>
 #include <iterator>
 #include <map>
+#include <memory>
 #include <utility>
 
 namespace CarpetX {
@@ -52,6 +53,13 @@ rank_cut_t cut_by_child_rank(const amrex::BoxArray &gba,
   assert(!owner.empty());
   return {amrex::BoxArray(std::move(fine)),
           amrex::DistributionMapping(std::move(owner))};
+}
+
+std::shared_ptr<const amrex::MultiFab>
+without_data(const amrex::BoxArray &boxes,
+             const amrex::DistributionMapping &owner) {
+  return std::make_shared<const amrex::MultiFab>(
+      boxes, owner, 1, 0, amrex::MFInfo().SetAlloc(false));
 }
 
 amrex::BoxArray coarsened(const amrex::BoxArray &fine,
@@ -99,18 +107,29 @@ coarse_fine_layout_t coarse_fine_cuts_t::layout_of(
     assert(by_rank.owner.size() == by_rank.fine.size());
     assert(by_rank.fine.contains(fp.ba_fine_patch));
     assert(fp.ba_fine_patch.contains(by_rank.fine));
-    cuts_.push_back({gba, dm, nghost, domain, by_rank.fine, by_rank.owner, {}});
+    cuts_.push_back({gba,
+                     dm,
+                     nghost,
+                     domain,
+                     by_rank.fine,
+                     by_rank.owner,
+                     without_data(by_rank.fine, by_rank.owner),
+                     {}});
     cut = std::prev(cuts_.end());
   }
   const amrex::BoxArray made = coarsened(cut->fine, *fp.m_coarsener);
   assert(made.size() == cut->fine.size());
   auto crse =
-      std::find(cut->crse_handed_out.begin(), cut->crse_handed_out.end(), made);
+      std::find_if(cut->crse_handed_out.begin(), cut->crse_handed_out.end(),
+                   [&](const cut_t::crse_t &handed_out) {
+                     return handed_out.boxes == made;
+                   });
   if (crse == cut->crse_handed_out.end()) {
-    cut->crse_handed_out.push_back(made);
+    cut->crse_handed_out.push_back({made, without_data(made, cut->owner)});
     crse = std::prev(cut->crse_handed_out.end());
   }
-  return {*crse, cut->fine, cut->owner, fp.ba_fine_patch};
+  return {crse->boxes,      cut->fine,          cut->owner,
+          fp.ba_fine_patch, crse->keeps_caches, cut->keeps_fine_caches};
 }
 
 coarse_fine_patches_t::coarse_fine_patches_t(const coarse_fine_layout_t &layout,

@@ -76,6 +76,7 @@ void FillPatch_Prolongate(
 
   const int ncomps = mfab.nComp();
   assert(!layout.crse.empty());
+  assert(layout.keeps_crse_caches && layout.keeps_fine_caches);
   std::shared_ptr<MultiFab> crse_patch_ptr =
       std::make_shared<MultiFab>(layout.crse, layout.owner, ncomps, 0);
   std::shared_ptr<MultiFab> crse_patch_old =
