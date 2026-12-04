@@ -20,8 +20,7 @@
 #include <cctk.h>
 #include <cctk_Parameters.h>
 
-#include <AMReX_FabArray.H>     // MultiArray4, MultiFab::arrays()
-#include <AMReX_FabArrayBase.H> // FabArrayBase::TheFPinfo
+#include <AMReX_FabArray.H> // MultiArray4, MultiFab::arrays()
 #include <AMReX_Geometry.H>
 #include <AMReX_GpuContainers.H> // amrex::GpuArray
 #include <AMReX_IntVect.H>
