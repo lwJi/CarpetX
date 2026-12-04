@@ -26,11 +26,9 @@
 
 #include <cassert>
 #include <functional>
-#include <memory>
 #include <optional>
 #include <span>
 #include <string>
-#include <utility>
 #include <vector>
 
 namespace CarpetX {
@@ -101,26 +99,10 @@ void prolongate_from_parent(task_manager &tasks2,
     return;
   }
 
-  const coarse_fine_layout_t &layout = *coarse_fine;
-  const int ncomps = mfab.nComp();
-  const bool blend = cmfab_old && w_new != CCTK_REAL(1);
-  std::shared_ptr<coarse_fine_patches_t> patches =
-      std::make_shared<coarse_fine_patches_t>(layout, ncomps);
-  std::shared_ptr<amrex::MultiFab> crse_patch_old =
-      blend ? std::make_shared<amrex::MultiFab>(layout.crse, layout.owner,
-                                                ncomps, 0)
-            : nullptr;
-
   FillPatch_Prolongate(tasks2, groupdata, coarsegroupdata, mfab,
-                       coarsegroupdata.timelevel(tl).mfab(), patches->crse,
-                       patches->fine, crse_patch_old.get(), fgeom, cgeom,
+                       coarsegroupdata.timelevel(tl).mfab(), coarse_fine->crse,
+                       coarse_fine->fine, coarse_fine->owner, fgeom, cgeom,
                        do_sync, cmfab_old, w_new);
-  tasks2.submit_serially(
-      [patches = std::move(patches),
-       crse_patch_old = std::move(crse_patch_old)]() mutable {
-        patches.reset();
-        crse_patch_old.reset();
-      });
 }
 
 static std::vector<gi_t> reprolongate_groups() {

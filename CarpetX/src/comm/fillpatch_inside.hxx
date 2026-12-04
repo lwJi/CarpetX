@@ -18,8 +18,8 @@ void FillPatch_Prolongate(
     const GHExt::PatchData::LevelData::GroupData &groupdata,
     const GHExt::PatchData::LevelData::GroupData &coarsegroupdata,
     amrex::MultiFab &mfab, const amrex::MultiFab &cmfab,
-    amrex::MultiFab &crse_patch, amrex::MultiFab &fine_patch,
-    amrex::MultiFab *crse_patch_old, const amrex::Geometry &fgeom,
+    const amrex::BoxArray &crse_boxes, const amrex::BoxArray &fine_boxes,
+    const amrex::DistributionMapping &owner, const amrex::Geometry &fgeom,
     const amrex::Geometry &cgeom, bool do_sync,
     const amrex::MultiFab *cmfab_old = nullptr, CCTK_REAL w_new = 1);
 

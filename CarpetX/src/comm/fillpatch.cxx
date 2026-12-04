@@ -4,6 +4,7 @@
 #include "comm/prolongate_3d_rf2_inside.hxx"
 
 #include <cassert>
+#include <memory>
 #include <utility>
 
 #include <AMReX_BCRec.H>
@@ -63,10 +64,10 @@ void FillPatch_Prolongate(
     task_manager &tasks2,
     const GHExt::PatchData::LevelData::GroupData &groupdata,
     const GHExt::PatchData::LevelData::GroupData &coarsegroupdata,
-    MultiFab &mfab, const MultiFab &cmfab, MultiFab &crse_patch,
-    MultiFab &fine_patch, MultiFab *const crse_patch_old, const Geometry &fgeom,
-    const Geometry &cgeom, const bool do_sync, const MultiFab *const cmfab_old,
-    const CCTK_REAL w_new) {
+    MultiFab &mfab, const MultiFab &cmfab, const BoxArray &crse_boxes,
+    const BoxArray &fine_boxes, const DistributionMapping &owner,
+    const Geometry &fgeom, const Geometry &cgeom, const bool do_sync,
+    const MultiFab *const cmfab_old, const CCTK_REAL w_new) {
   const IntVect &nghosts = mfab.nGrowVect();
   if (nghosts.max() == 0)
     return;
@@ -77,7 +78,13 @@ void FillPatch_Prolongate(
   const bool do_blend = cmfab_old && w_new != CCTK_REAL(1);
 
   const int ncomps = mfab.nComp();
-  assert(do_blend == (crse_patch_old != nullptr));
+  assert(!crse_boxes.empty());
+  std::shared_ptr<MultiFab> crse_patch_ptr =
+      std::make_shared<MultiFab>(crse_boxes, owner, ncomps, 0);
+  std::shared_ptr<MultiFab> crse_patch_old =
+      do_blend ? std::make_shared<MultiFab>(crse_boxes, owner, ncomps, 0)
+               : nullptr;
+  MultiFab &crse_patch = *crse_patch_ptr;
 
   // Same-level ghost exchange (only when do_sync)
   if (do_sync)
@@ -97,9 +104,10 @@ void FillPatch_Prolongate(
   }
 
   tasks2.submit_serially([&groupdata, &coarsegroupdata, &mfab, &cgeom, &fgeom,
-                          &crse_patch, &fine_patch, crse_patch_old, w_new,
-                          do_sync]() {
+                          fine_boxes, owner, crse_patch_ptr, crse_patch_old,
+                          w_new, do_sync]() mutable {
     const int ncomps = mfab.nComp();
+    MultiFab &crse_patch = *crse_patch_ptr;
 
     // Finish same-level sync (only when do_sync)
     if (do_sync)
@@ -112,10 +120,13 @@ void FillPatch_Prolongate(
       const CCTK_REAL w_old = CCTK_REAL(1) - w_new;
       MultiFab::LinComb(crse_patch, w_new, crse_patch, 0, w_old,
                         *crse_patch_old, 0, 0, ncomps, IntVect{0});
+      crse_patch_old.reset();
     }
 
+    MultiFab fine_patch(fine_boxes, owner, ncomps, 0);
     Prolongate_WithinRank(groupdata, coarsegroupdata, mfab, crse_patch,
                           fine_patch, fgeom, cgeom);
+    crse_patch_ptr.reset();
   });
 }
 
