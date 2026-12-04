@@ -316,11 +316,12 @@ void StoreRKOldState(const level_t level,
                   CCTK_FullGroupName(gi.index()));
     if (!child)
       continue;
-    const std::optional<sealed_rk_sources_t> &sources =
-        buffers_of(patchdata.level(*child), gi).rk_sources;
-    if (!sources)
+    const std::optional<rk_buffers_t> &rk =
+        buffers_of(patchdata.level(*child), gi).rk;
+    if (!rk)
       continue;
-    stores.push_back({storing.open(*sources), groupdata.timelevel(tl).mfab()});
+    stores.push_back(
+        {storing.open(rk->sources), groupdata.timelevel(tl).mfab()});
   }
 
   rk_sources_t::store_old(stores, period, leveldata.iteration());
@@ -346,13 +347,13 @@ void StoreRKStage(const level_t level, const std::span<const gi_t> var_groups,
   std::vector<rk_sources_t::store_t> stores;
 
   for (size_t i = 0; i < var_groups.size(); ++i) {
-    const std::optional<sealed_rk_sources_t> &sources =
-        buffers_of(childleveldata, var_groups[i]).rk_sources;
+    const std::optional<rk_buffers_t> &rk =
+        buffers_of(childleveldata, var_groups[i]).rk;
     const GroupData &rhs_groupdata = leveldata.group(rhs_groups[i]);
-    if (!sources)
+    if (!rk)
       continue;
     stores.push_back(
-        {storing.open(*sources), rhs_groupdata.timelevel(tl_t{0}).mfab()});
+        {storing.open(rk->sources), rhs_groupdata.timelevel(tl_t{0}).mfab()});
   }
 
   rk_sources_t::store_stage(stores, stage, period,
@@ -416,13 +417,13 @@ void FillRKBoundary(const level_t child, const std::span<const gi_t> states,
         buffers.coarse_fine,
         coarse_fine_fpinfo(mfab, interpolator_of(groupdata.record), fgeom,
                            cgeom)));
-    if (!buffers.coarse_fine)
+    const std::optional<rk_buffers_t> &rk = buffers.rk;
+    assert(rk.has_value() == buffers.coarse_fine.has_value());
+    if (!rk)
       continue;
     const rk_sources_t::sources_t src =
-        buffers.rk_sources.value().get().sources(coarseleveldata.iteration(),
-                                                 {child, gi});
-    coarse_fine_patches_t &patches =
-        filling.open(buffers.coarse_fine->patches.value());
+        rk->sources.get().sources(coarseleveldata.iteration(), {child, gi});
+    coarse_fine_patches_t &patches = filling.open(rk->fill_patches);
     amrex::MultiFab &crse_patch = patches.crse;
     amrex::MultiFab &fine_patch = patches.fine;
 

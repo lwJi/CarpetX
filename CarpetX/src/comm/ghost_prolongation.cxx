@@ -90,7 +90,7 @@ void prolongate_from_parent(task_manager &tasks2,
   if (mfab.nGrowVect().max() == 0)
     return;
 
-  const std::optional<coarse_fine_buffers_t> &coarse_fine =
+  const std::optional<coarse_fine_layout_t> &coarse_fine =
       buffers_of(leveldata, gi).coarse_fine;
   assert(layout_matches_footprint(
       coarse_fine, coarse_fine_fpinfo(mfab, interpolator_of(groupdata.record),
@@ -101,7 +101,7 @@ void prolongate_from_parent(task_manager &tasks2,
     return;
   }
 
-  const coarse_fine_layout_t &layout = coarse_fine->layout;
+  const coarse_fine_layout_t &layout = *coarse_fine;
   const int ncomps = mfab.nComp();
   const bool blend = cmfab_old && w_new != CCTK_REAL(1);
   std::shared_ptr<coarse_fine_patches_t> patches =

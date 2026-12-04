@@ -307,32 +307,30 @@ concept writes_buffers =
     requires(Buffers buffers) { buffers.groups.at(0).flux.reset(); } ||
     requires(Buffers buffers) {
       buffers.groups.at(0).flux->get().reg.setVal(0);
-    } || requires(Buffers buffers) {
+    } ||
+    requires(Buffers buffers) {
       buffers.groups.at(0).flux->get().scratch.setVal(0);
-    } || requires(Buffers buffers) {
-      buffers.groups.at(0).coarse_fine.reset();
-    } || requires(Buffers buffers) {
-      buffers.groups.at(0).coarse_fine->layout = coarse_fine_layout_t();
-    } || requires(Buffers buffers) {
-      buffers.groups.at(0).coarse_fine->patches.reset();
-    } || requires(Buffers buffers) {
-      buffers.groups.at(0).coarse_fine->patches->get().crse.setVal(0);
-    } || requires(Buffers buffers) {
-      buffers.groups.at(0).rk_sources.reset();
-    } || requires(Buffers buffers) {
+    } ||
+    requires(Buffers buffers) { buffers.groups.at(0).coarse_fine.reset(); } ||
+    requires(Buffers buffers) {
+      *buffers.groups.at(0).coarse_fine = coarse_fine_layout_t();
+    } || requires(Buffers buffers) { buffers.groups.at(0).rk.reset(); } ||
+    requires(Buffers buffers) {
       buffers.groups.at(0)
-          .rk_sources->get()
+          .rk->sources.get()
           .stored(std::declval<rat64>())
           ->old.setVal(0);
-    } || requires(Buffers buffers) {
-      buffers.cell_volume.reset();
-    } || requires(Buffers buffers) { buffers.cell_volume->setVal(0); };
+    } ||
+    requires(Buffers buffers) {
+      buffers.groups.at(0).rk->fill_patches.get().crse.setVal(0);
+    } || requires(Buffers buffers) { buffers.cell_volume.reset(); } ||
+    requires(Buffers buffers) { buffers.cell_volume->setVal(0); };
 
 template <class Group>
 concept writes_group_buffers =
     requires(Group group) { group.flux.reset(); } || requires(Group group) {
       group.coarse_fine.reset();
-    } || requires(Group group) { group.rk_sources.reset(); };
+    } || requires(Group group) { group.rk.reset(); };
 
 template <class Sealed, class Writer>
 concept can_open = requires(const Sealed &sealed, const Writer &writer) {
@@ -535,18 +533,19 @@ static_assert(!local_cctkGH_takes<GHExt::PatchData::LevelData, component_t>);
 static_assert(!local_cctkGH_takes<GHExt, int, int, int>);
 
 static_assert(std::is_same_v<decltype(group_buffers_t::coarse_fine),
-                             std::optional<coarse_fine_buffers_t>>);
-static_assert(std::is_same_v<decltype(group_buffers_t::rk_sources),
-                             std::optional<sealed_rk_sources_t>>);
-static_assert(std::is_same_v<decltype(coarse_fine_buffers_t::layout),
-                             coarse_fine_layout_t>);
-static_assert(std::is_same_v<decltype(coarse_fine_buffers_t::patches),
-                             std::optional<sealed_coarse_fine_patches_t>>);
+                             std::optional<coarse_fine_layout_t>>);
+static_assert(
+    std::is_same_v<decltype(group_buffers_t::rk), std::optional<rk_buffers_t>>);
 static_assert(std::is_copy_assignable_v<coarse_fine_layout_t>);
 static_assert(std::is_same_v<decltype((std::declval<const group_buffers_t &>()
-                                           .coarse_fine.value()
-                                           .layout)),
+                                           .coarse_fine.value())),
                              const coarse_fine_layout_t &>);
+static_assert(!std::is_default_constructible_v<rk_buffers_t>);
+static_assert(std::is_constructible_v<
+              rk_buffers_t, const coarse_fine_layout_t &, int, stage_range>);
+static_assert(
+    !std::is_constructible_v<rk_buffers_t, const amrex::FabArrayBase::FPinfo &,
+                             int, stage_range>);
 static_assert(!std::is_default_constructible_v<rk_sources_t>);
 static_assert(std::is_constructible_v<
               rk_sources_t, const coarse_fine_layout_t &, int, stage_range>);
@@ -558,9 +557,9 @@ static_assert(std::is_constructible_v<coarse_fine_patches_t,
                                       const coarse_fine_layout_t &, int>);
 static_assert(!std::is_constructible_v<
               coarse_fine_patches_t, const amrex::FabArrayBase::FPinfo &, int>);
-static_assert(sealed_for<decltype((std::declval<const group_buffers_t &>()
-                                       .rk_sources.value())),
-                         rk_sources_t, rk_source_writer_t>);
+static_assert(
+    sealed_for<decltype((std::declval<const group_buffers_t &>().rk->sources)),
+               rk_sources_t, rk_source_writer_t>);
 static_assert(opens<rk_source_writer_t, sealed_rk_sources_t>);
 static_assert(!opens<coarse_fine_patch_writer_t, sealed_rk_sources_t>);
 static_assert(!opens<flux_register_writer_t, sealed_rk_sources_t>);
@@ -577,8 +576,7 @@ static_assert(std::is_same_v<decltype(std::declval<const rk_sources_t &>()
                                           .stored(std::declval<rat64>())),
                              std::optional<rk_sources_t::sources_t>>);
 static_assert(sealed_for<decltype((std::declval<const group_buffers_t &>()
-                                       .coarse_fine.value()
-                                       .patches.value())),
+                                       .rk->fill_patches)),
                          coarse_fine_patches_t, coarse_fine_patch_writer_t>);
 static_assert(opens<coarse_fine_patch_writer_t, sealed_coarse_fine_patches_t>);
 static_assert(!opens<coarse_fine_patch_writer_t, sealed_flux_buffers_t>);
@@ -591,9 +589,8 @@ static_assert(!std::is_default_constructible_v<coarse_fine_patch_writer_t>);
 static_assert(!std::is_copy_constructible_v<coarse_fine_patch_writer_t>);
 static_assert(!std::is_aggregate_v<coarse_fine_patch_writer_t>);
 static_assert(std::is_same_v<decltype((std::declval<const group_buffers_t &>()
-                                           .coarse_fine.value()
-                                           .patches.value()
-                                           ->crse)),
+                                           .rk.value()
+                                           .fill_patches->crse)),
                              const amrex::MultiFab &>);
 static_assert(std::is_same_v<decltype(level_buffers_t::cell_volume),
                              std::optional<amrex::MultiFab>>);
