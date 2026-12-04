@@ -121,7 +121,6 @@ static void SyncGroupsLockstep(const window_t window,
 
   task_manager tasks1;
   task_manager tasks2;
-  task_manager tasks3;
 
   for (const gi_t gi : groups) {
     loop_serially(window, [&](auto &restrict leveldata) {
@@ -144,26 +143,12 @@ static void SyncGroupsLockstep(const window_t window,
 
       } else {
 
-        const auto &restrict coarseleveldata =
-            ext.level(leveldata.level.parent());
-        auto &restrict coarsegroupdata = coarseleveldata.group(gi);
-        assert(coarsegroupdata.record.numvars == groupdata.record.numvars);
-
         for (const tl_t tl : sync_tls) {
           error_if_parent_invalid(leveldata, gi, tl,
                                   prolongation_label.c_str());
-          tasks1.submit_serially([&tasks2, &tasks3, &leveldata, &groupdata,
-                                  &coarsegroupdata, &scopes, gi, tl, &ext]() {
-            FillPatch_ProlongateGhosts(
-                tasks2, tasks3, groupdata, coarsegroupdata,
-                scopes.mfab(leveldata.level, gi, tl),
-                coarsegroupdata.timelevel(tl).mfab(),
-                ext.patch(leveldata.level.patch())
-                    .amrcore()
-                    .Geom(leveldata.level.index()),
-                ext.patch(leveldata.level.patch())
-                    .amrcore()
-                    .Geom(leveldata.level.parent().index()));
+          tasks1.submit_serially([&tasks2, &leveldata, &scopes, gi, tl]() {
+            prolongate_from_parent(tasks2, leveldata, gi, tl,
+                                   scopes.mfab(leveldata.level, gi, tl), true);
           });
         }
       }
@@ -173,8 +158,6 @@ static void SyncGroupsLockstep(const window_t window,
   tasks1.run_tasks_serially();
   synchronize();
   tasks2.run_tasks_serially();
-  synchronize();
-  tasks3.run_tasks_serially();
   synchronize();
 
   scopes.close();
@@ -228,7 +211,6 @@ static void SyncGroupsSubcycling(const window_t window,
 
   task_manager tasks1;
   task_manager tasks2;
-  task_manager tasks3;
 
   for (const gi_t gi : groups) {
     loop_serially(window, [&](auto &restrict leveldata) {
@@ -299,21 +281,12 @@ static void SyncGroupsSubcycling(const window_t window,
             const amrex::MultiFab *const cmfab_old =
                 do_blend ? &coarsegroupdata.timelevel(tl_t{1}).mfab() : nullptr;
             const CCTK_REAL tl_w_new = do_blend ? w_new : CCTK_REAL(1);
-            tasks1.submit_serially([&tasks2, &tasks3, &leveldata, &groupdata,
-                                    &coarsegroupdata, &scopes, gi, tl,
-                                    cmfab_old, tl_w_new, &ext]() {
-              FillPatch_ProlongateGhosts(
-                  tasks2, tasks3, groupdata, coarsegroupdata,
-                  scopes.mfab(leveldata.level, gi, tl),
-                  coarsegroupdata.timelevel(tl).mfab(),
-                  ext.patch(leveldata.level.patch())
-                      .amrcore()
-                      .Geom(leveldata.level.index()),
-                  ext.patch(leveldata.level.patch())
-                      .amrcore()
-                      .Geom(leveldata.level.parent().index()),
-                  cmfab_old, tl_w_new);
-            });
+            tasks1.submit_serially(
+                [&tasks2, &leveldata, &scopes, gi, tl, cmfab_old, tl_w_new]() {
+                  prolongate_from_parent(tasks2, leveldata, gi, tl,
+                                         scopes.mfab(leveldata.level, gi, tl),
+                                         true, cmfab_old, tl_w_new);
+                });
           }
         }
       }
@@ -323,8 +296,6 @@ static void SyncGroupsSubcycling(const window_t window,
   tasks1.run_tasks_serially();
   synchronize();
   tasks2.run_tasks_serially();
-  synchronize();
-  tasks3.run_tasks_serially();
   synchronize();
 
   scopes.close();

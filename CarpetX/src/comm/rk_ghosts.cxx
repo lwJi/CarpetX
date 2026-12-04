@@ -20,8 +20,7 @@
 #include <cctk.h>
 #include <cctk_Parameters.h>
 
-#include <AMReX_FabArray.H>     // MultiArray4, MultiFab::arrays()
-#include <AMReX_FabArrayBase.H> // FabArrayBase::TheFPinfo
+#include <AMReX_FabArray.H> // MultiArray4, MultiFab::arrays()
 #include <AMReX_Geometry.H>
 #include <AMReX_GpuContainers.H> // amrex::GpuArray
 #include <AMReX_IntVect.H>
@@ -291,14 +290,6 @@ void rk_dense_output(amrex::MultiFab &crse_patch,
   }
 }
 
-[[maybe_unused]] bool
-bands_match_footprint(const std::optional<rk_buffers_t> &rk,
-                      const amrex::FabArrayBase::FPinfo &fp) {
-  if (!rk)
-    return fp.ba_crse_patch.empty();
-  return rk->fill_patches->footprint == fp.ba_fine_patch;
-}
-
 } // namespace
 
 void StoreRKOldState(const level_t level,
@@ -406,31 +397,31 @@ void FillRKBoundary(const level_t child, const std::span<const gi_t> states,
 
   task_manager tasks1;
   task_manager tasks2;
-  const rk_fill_patch_writer_t filling;
+  const coarse_fine_patch_writer_t filling;
 
   for (const gi_t gi : states) {
     const GroupData &groupdata = leveldata.group(gi);
     const GroupData &coarsegroupdata = coarseleveldata.group(gi);
     assert(coarsegroupdata.record.numvars == groupdata.record.numvars);
-    // Only integrated groups have bands, and only for them does the
-    // subcycling SYNC leave the coarse-fine ghosts to this function
     assert(group_is_integrated(gi));
 
     amrex::MultiFab &mfab = scopes.mfab(child, gi, rk_tl);
 
-    // As in FillPatch_Prolongate: without ghosts there is nothing to fill
     if (mfab.nGrowVect().max() == 0)
       continue;
 
-    const std::optional<rk_buffers_t> &rk = buffers_of(leveldata, gi).rk;
-    assert(bands_match_footprint(
-        rk,
-        rk_fill_fpinfo(mfab, interpolator_of(groupdata.record), fgeom, cgeom)));
+    const group_buffers_t &buffers = buffers_of(leveldata, gi);
+    assert(layout_matches_footprint(
+        buffers.coarse_fine,
+        coarse_fine_fpinfo(mfab, interpolator_of(groupdata.record), fgeom,
+                           cgeom)));
+    const std::optional<rk_buffers_t> &rk = buffers.rk;
+    assert(rk.has_value() == buffers.coarse_fine.has_value());
     if (!rk)
       continue;
     const rk_sources_t::sources_t src =
         rk->sources.get().sources(coarseleveldata.iteration(), {child, gi});
-    rk_fill_patches_t &patches = filling.open(rk->fill_patches);
+    coarse_fine_patches_t &patches = filling.open(rk->fill_patches);
     amrex::MultiFab &crse_patch = patches.crse;
     amrex::MultiFab &fine_patch = patches.fine;
 

@@ -28,6 +28,7 @@ SRCS =							\
 	boundary_conditions_impl_pos_pos_pos.cxx	\
 	buffers.cxx					\
 	checkpoint_bands.cxx				\
+	coarse_fine_placement.cxx			\
 	fillpatch.cxx					\
 	ghost_prolongation.cxx				\
 	group_selection.cxx				\
@@ -46,7 +47,6 @@ SRCS =							\
 	prolongate_3d_rf2_impl_poly_eno3lfb.cxx		\
 	reflux.cxx					\
 	restrict.cxx					\
-	rk_band_placement.cxx				\
 	rk_bands.cxx					\
 	rk_ghosts.cxx					\
 	substeps.cxx					\

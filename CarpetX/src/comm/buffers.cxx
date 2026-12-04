@@ -4,8 +4,7 @@
 #include "comm/integrator_inside.hxx"
 #include "comm/prolongate_3d_rf2_inside.hxx"
 #include "comm/reflux_inside.hxx"
-#include "comm/rk_band_placement_inside.hxx"
-#include "comm/rk_bands_inside.hxx"
+#include "comm/coarse_fine_placement_inside.hxx"
 #include "hierarchy/model.hxx"
 #include <carpetx.hxx>
 
@@ -38,13 +37,13 @@ flux_buffers_t::flux_buffers_t(const amrex::BoxArray &ba,
 
 namespace {
 
-std::optional<rk_buffers_t>
-rk_buffers_of(const GHExt::GroupRecord &record, const level_t level,
-              const amrex::BoxArray &ba, const amrex::DistributionMapping &dm,
-              rk_band_cuts_t &level_cuts) {
+std::optional<coarse_fine_layout_t>
+coarse_fine_layout_of(const GHExt::GroupRecord &record, const level_t level,
+                      const amrex::BoxArray &ba,
+                      const amrex::DistributionMapping &dm,
+                      coarse_fine_cuts_t &level_cuts) {
   const GHExt &ext = driver();
-  const gi_t gi = record.groupindex;
-  if (!ext.use_subcycling || level.index() == 0 || !group_is_integrated(gi))
+  if (level.index() == 0)
     return std::nullopt;
   const amrex::IntVect nghost(record.grid_function().nghostzones);
   if (nghost.max() == 0)
@@ -58,14 +57,12 @@ rk_buffers_of(const GHExt::GroupRecord &record, const level_t level,
   const amrex::MultiFab probe(gba, dm, record.numvars, nghost,
                               amrex::MFInfo().SetAlloc(false));
   const amrex::AmrCore &amrcore = ext.patch(level.patch()).amrcore();
-  const amrex::FabArrayBase::FPinfo &fp = rk_fill_fpinfo(
+  const amrex::FabArrayBase::FPinfo &fp = coarse_fine_fpinfo(
       probe, interpolator_of(record), amrcore.Geom(level.index()),
       amrcore.Geom(level.parent().index()));
   if (fp.ba_crse_patch.empty())
     return std::nullopt;
-  const rk_band_layout_t layout = level_cuts.layout_of(fp, gba, dm, nghost);
-  return std::optional<rk_buffers_t>(std::in_place, layout, record.numvars,
-                                     registered_stages());
+  return level_cuts.layout_of(fp, gba, dm, nghost);
 }
 
 std::optional<amrex::MultiFab>
@@ -95,7 +92,9 @@ level_buffers_ptr make_level_buffers(const level_t level,
       std::make_unique<level_buffers_t>();
   const int numgroups = CCTK_NumGroups();
   buffers->groups.resize(numgroups);
-  rk_band_cuts_t level_cuts;
+  coarse_fine_cuts_t level_cuts;
+  const amrex::MultiFab keeps_fpinfo_cached_between_groups(
+      ba, dm, 1, 0, amrex::MFInfo().SetAlloc(false));
   for (const gi_t gi : index_range<gi_t>(gi_t{0}, gi_t{numgroups})) {
     const GHExt::GroupRecord &record = driver().record(gi);
     if (record.kind != group_kind::grid_function)
@@ -111,7 +110,10 @@ level_buffers_ptr make_level_buffers(const level_t level,
                              .amrcore()
                              .refRatio(level.parent().index()),
                          level.index(), record.numvars);
-    group.rk = rk_buffers_of(record, level, ba, dm, level_cuts);
+    group.coarse_fine =
+        coarse_fine_layout_of(record, level, ba, dm, level_cuts);
+    if (group.coarse_fine && driver().use_subcycling && group_is_integrated(gi))
+      group.rk.emplace(*group.coarse_fine, record.numvars, registered_stages());
   }
   buffers->cell_volume = cell_volume_of(level, ba, dm);
   return level_buffers_ptr(buffers.release(),
@@ -129,6 +131,14 @@ const group_buffers_t &buffers_of(const GHExt::PatchData::LevelData &leveldata,
                                   const std::source_location site) {
   leveldata.group(gi, site);
   return buffers_of(leveldata).groups.at(gi.index());
+}
+
+bool layout_matches_footprint(
+    const std::optional<coarse_fine_layout_t> &coarse_fine,
+    const amrex::FabArrayBase::FPinfo &fp) {
+  if (!coarse_fine)
+    return fp.ba_crse_patch.empty();
+  return coarse_fine->footprint == fp.ba_fine_patch;
 }
 
 } // namespace CarpetX

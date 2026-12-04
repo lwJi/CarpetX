@@ -74,9 +74,9 @@ STEMS = {
         "fillpatch": "carrying data between two `MultiFab`s with an operator",
         "boundary_conditions": "applying a group's boundary conditions to one `MultiFab`",
         "prolongate_3d_rf2": "the prolongation operators, and the choice of one per group",
-        "buffers": "what `comm/` keeps on a level and its lifetime, and the one writer of each buffer: `flux_register_writer_t` of the flux registers and their scratch, `rk_source_writer_t` of the RK sources, `rk_fill_patch_writer_t` of the RK fill patches; the cell volume has none",
-        "rk_bands": "what a level holds of its parent's RK step and when it may be read, and the two patches the RK fill works in",
-        "rk_band_placement": "how a level's RK bands are cut into boxes and which rank owns each",
+        "buffers": "what `comm/` keeps on a level and its lifetime, and the one writer of each buffer: `flux_register_writer_t` of the flux registers and their scratch, `rk_source_writer_t` of the RK sources, `coarse_fine_patch_writer_t` of the coarse-fine patches; the cell volume has none",
+        "rk_bands": "what a level holds of its parent's RK step and when it may be read",
+        "coarse_fine_placement": "how a level's coarse-fine ghosts are cut into boxes and which rank owns each, the two patches a fill of them works in, and the footprint AMReX gives for them",
         "checkpoint_bands": "the bands of a level a checkpoint carries, each under its tag",
         "timelevels": "which time levels a request covers",
         "group_selection": "which of the groups asked for an exchange acts on",
@@ -135,8 +135,8 @@ GRANTS = {
     "checkpoint_read_t": ("read_record",),
     "flux_buffers_t": ("flux_register_writer_t",),
     "flux_register_writer_t": ("AccumulateFluxes", "restore_bands"),
-    "rk_fill_patches_t": ("rk_fill_patch_writer_t",),
-    "rk_fill_patch_writer_t": ("FillRKBoundary",),
+    "coarse_fine_patches_t": ("coarse_fine_patch_writer_t",),
+    "coarse_fine_patch_writer_t": ("FillRKBoundary",),
     "rk_sources_t": ("rk_source_writer_t",),
     "rk_source_writer_t": ("StoreRKOldState", "StoreRKStage", "restore_bands"),
 }
@@ -217,7 +217,7 @@ CLOCK_FILES = (layer_path("hierarchy", "clock.cxx"),)
 CLOCK_FIELD = r"(\.|->)\s*cctk_(iteration|time|delta_time|timefac)\b"
 CLOCK_WORD = re.compile(rf"{CLOCK_FIELD}\s*([-+*/]?=(?!=)|\+\+|--)|(\+\+|--)\s*[\w.()\->]*{CLOCK_FIELD}")
 APPLIES_LAYER = "comm"
-APPLIES_STEMS = ("fillpatch", "boundary_conditions", "prolongate_3d_rf2")
+APPLIES_STEMS = ("fillpatch", "boundary_conditions", "prolongate_3d_rf2", "coarse_fine_placement")
 assert set(APPLIES_STEMS) <= set(STEMS[APPLIES_LAYER]), APPLIES_STEMS
 APPLIES_WORD = re.compile(r'^\s*#\s*include\s*[<"](?:hierarchy/scopes|' + APPLIES_LAYER + r'/(\w+))\.hxx[>"]')
 SEES_ALL = layer_path("flesh", "compile_checks.cxx")

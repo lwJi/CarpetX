@@ -3,9 +3,12 @@
 
 #include "hierarchy/loops.hxx"
 #include "hierarchy/model.hxx"
+#include "comm/buffers_inside.hxx"
+#include "comm/coarse_fine_placement_inside.hxx"
 #include "comm/fillpatch_inside.hxx"
 #include "comm/integrator_inside.hxx"
 #include "comm/outer_boundary_inside.hxx"
+#include "comm/prolongate_3d_rf2_inside.hxx"
 #include "comm/substeps.hxx"
 #include "comm/group_selection_inside.hxx"
 #include "comm/level_runs_inside.hxx"
@@ -16,6 +19,10 @@
 
 #include <cctk.h>
 #include <cctk_Parameters.h>
+
+#include <AMReX_AmrCore.H>
+#include <AMReX_Geometry.H>
+#include <AMReX_MultiFab.H>
 
 #include <cassert>
 #include <functional>
@@ -60,6 +67,41 @@ void error_if_parent_invalid(const GHExt::PatchData::LevelData &leveldata,
            .where = make_valid_int(),
            .event = label,
            .hint = hint});
+}
+
+void prolongate_from_parent(task_manager &tasks2,
+                            const GHExt::PatchData::LevelData &leveldata,
+                            const gi_t gi, const tl_t tl, amrex::MultiFab &mfab,
+                            const bool do_sync,
+                            const amrex::MultiFab *const cmfab_old,
+                            const CCTK_REAL w_new) {
+  const GHExt &ext = driver();
+  const level_t level = leveldata.level;
+  assert(level.index() > 0);
+  const auto &groupdata = leveldata.group(gi);
+  const auto &coarsegroupdata = ext.level(level.parent()).group(gi);
+  assert(coarsegroupdata.record.numvars == groupdata.record.numvars);
+  const amrex::AmrCore &amrcore = ext.patch(level.patch()).amrcore();
+  const amrex::Geometry &fgeom = amrcore.Geom(level.index());
+  const amrex::Geometry &cgeom = amrcore.Geom(level.parent().index());
+
+  if (mfab.nGrowVect().max() == 0)
+    return;
+
+  const std::optional<coarse_fine_layout_t> &coarse_fine =
+      buffers_of(leveldata, gi).coarse_fine;
+  assert(layout_matches_footprint(
+      coarse_fine, coarse_fine_fpinfo(mfab, interpolator_of(groupdata.record),
+                                      fgeom, cgeom)));
+  if (!coarse_fine) {
+    if (do_sync)
+      FillPatch_Sync(tasks2, mfab, fgeom);
+    return;
+  }
+
+  FillPatch_Prolongate(tasks2, groupdata, coarsegroupdata, mfab,
+                       coarsegroupdata.timelevel(tl).mfab(), *coarse_fine,
+                       fgeom, cgeom, do_sync, cmfab_old, w_new);
 }
 
 static std::vector<gi_t> reprolongate_groups() {
@@ -121,7 +163,6 @@ static std::vector<level_run_t> ProlongateGhosts_impl(
 
   task_manager tasks1;
   task_manager tasks2;
-  task_manager tasks3;
 
   for (const gi_t gi : groups) {
     loop_serially(window, [&](auto &restrict leveldata) {
@@ -132,25 +173,11 @@ static std::vector<level_run_t> ProlongateGhosts_impl(
       if (!prolongates_into(leveldata))
         return;
 
-      const auto &restrict coarseleveldata =
-          ext.level(leveldata.level.parent());
-
-      auto &restrict coarsegroupdata = coarseleveldata.group(gi);
-      assert(coarsegroupdata.record.numvars == groupdata.record.numvars);
-
       for (const tl_t tl : fill_tls) {
         error_if_parent_invalid(leveldata, gi, tl, prolongation_label.c_str());
-        tasks1.submit_serially([&tasks2, &tasks3, &leveldata, &groupdata,
-                                &coarsegroupdata, &scopes, gi, tl, &ext]() {
-          FillPatch_ProlongateOnly(tasks2, tasks3, groupdata, coarsegroupdata,
-                                   scopes.mfab(leveldata.level, gi, tl),
-                                   coarsegroupdata.timelevel(tl).mfab(),
-                                   ext.patch(leveldata.level.patch())
-                                       .amrcore()
-                                       .Geom(leveldata.level.index()),
-                                   ext.patch(leveldata.level.patch())
-                                       .amrcore()
-                                       .Geom(leveldata.level.parent().index()));
+        tasks1.submit_serially([&tasks2, &leveldata, &scopes, gi, tl]() {
+          prolongate_from_parent(tasks2, leveldata, gi, tl,
+                                 scopes.mfab(leveldata.level, gi, tl), false);
         });
       }
     });
@@ -159,8 +186,6 @@ static std::vector<level_run_t> ProlongateGhosts_impl(
   tasks1.run_tasks_serially();
   synchronize();
   tasks2.run_tasks_serially();
-  synchronize();
-  tasks3.run_tasks_serially();
   synchronize();
 
   scopes.close();
