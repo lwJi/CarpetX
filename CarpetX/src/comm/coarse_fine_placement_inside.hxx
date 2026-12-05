@@ -16,6 +16,7 @@
 #include <AMReX_Periodicity.H>
 
 #include <memory>
+#include <optional>
 #include <vector>
 
 namespace CarpetX {
@@ -23,17 +24,15 @@ namespace CarpetX {
 struct coarse_fine_layout_t {
   amrex::BoxArray crse, fine;
   amrex::DistributionMapping owner;
-  amrex::BoxArray footprint;
   std::shared_ptr<const amrex::MultiFab> keeps_crse_caches, keeps_fine_caches;
 };
 
 class coarse_fine_cuts_t {
 public:
-  coarse_fine_layout_t layout_of(const amrex::FabArrayBase::FPinfo &fp,
-                                 const amrex::BoxArray &gba,
-                                 const amrex::DistributionMapping &dm,
-                                 const amrex::IntVect &nghost,
-                                 const amrex::Periodicity &period);
+  std::optional<coarse_fine_layout_t>
+  layout_of(const amrex::FabArrayBase::FPinfo &fp, const amrex::BoxArray &gba,
+            const amrex::DistributionMapping &dm, const amrex::IntVect &nghost,
+            const amrex::Periodicity &period);
 
 private:
   struct cut_t {

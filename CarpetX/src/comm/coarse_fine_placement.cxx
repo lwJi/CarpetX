@@ -20,6 +20,7 @@
 #include <iterator>
 #include <map>
 #include <memory>
+#include <optional>
 #include <utility>
 
 namespace CarpetX {
@@ -52,7 +53,6 @@ rank_cut_t cut_by_child_rank(const amrex::BoxArray &gba,
         owner.push_back(rank);
       }
   }
-  assert(!owner.empty());
   return {amrex::BoxArray(std::move(fine)),
           amrex::DistributionMapping(std::move(owner))};
 }
@@ -98,7 +98,7 @@ coarse_fine_fpinfo(const amrex::FabArrayBase &fine,
                                         fgeom, cgeom, index_space);
 }
 
-coarse_fine_layout_t coarse_fine_cuts_t::layout_of(
+std::optional<coarse_fine_layout_t> coarse_fine_cuts_t::layout_of(
     const amrex::FabArrayBase::FPinfo &fp, const amrex::BoxArray &gba,
     const amrex::DistributionMapping &dm, const amrex::IntVect &nghost,
     const amrex::Periodicity &period) {
@@ -121,7 +121,8 @@ coarse_fine_layout_t coarse_fine_cuts_t::layout_of(
     const rank_cut_t by_rank =
         cut_by_child_rank(gba, dm, nghost, domain, period);
     assert(by_rank.owner.size() == by_rank.fine.size());
-    assert(fp.ba_fine_patch.contains(by_rank.fine));
+    const bool no_coarse_fine_ghosts = by_rank.fine.empty();
+    assert(no_coarse_fine_ghosts || fp.ba_fine_patch.contains(by_rank.fine));
     assert(cut_holds_footprint_outside_periodic_images_of_level(
         by_rank.fine, fp.ba_fine_patch, gba, period));
     cuts_.push_back({gba,
@@ -130,10 +131,15 @@ coarse_fine_layout_t coarse_fine_cuts_t::layout_of(
                      domain,
                      by_rank.fine,
                      by_rank.owner,
-                     without_data(by_rank.fine, by_rank.owner),
+                     no_coarse_fine_ghosts
+                         ? nullptr
+                         : without_data(by_rank.fine, by_rank.owner),
                      {}});
     cut = std::prev(cuts_.end());
   }
+  if (cut->fine.empty())
+    return std::nullopt;
+  assert(cut->keeps_fine_caches);
   const amrex::BoxArray made = coarsened(cut->fine, *fp.m_coarsener);
   assert(made.size() == cut->fine.size());
   auto crse =
@@ -145,8 +151,8 @@ coarse_fine_layout_t coarse_fine_cuts_t::layout_of(
     cut->crse_handed_out.push_back({made, without_data(made, cut->owner)});
     crse = std::prev(cut->crse_handed_out.end());
   }
-  return {crse->boxes,      cut->fine,          cut->owner,
-          fp.ba_fine_patch, crse->keeps_caches, cut->keeps_fine_caches};
+  return coarse_fine_layout_t{crse->boxes, cut->fine, cut->owner,
+                              crse->keeps_caches, cut->keeps_fine_caches};
 }
 
 coarse_fine_patches_t::coarse_fine_patches_t(const coarse_fine_layout_t &layout,

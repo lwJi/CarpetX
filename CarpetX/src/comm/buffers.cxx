@@ -37,17 +37,19 @@ flux_buffers_t::flux_buffers_t(const amrex::BoxArray &ba,
 
 namespace {
 
-std::optional<coarse_fine_layout_t>
-coarse_fine_layout_of(const GHExt::GroupRecord &record, const level_t level,
-                      const amrex::BoxArray &ba,
-                      const amrex::DistributionMapping &dm,
-                      coarse_fine_cuts_t &level_cuts) {
+void record_coarse_fine_ghosts(group_buffers_t &group,
+                               const GHExt::GroupRecord &record,
+                               const level_t level, const amrex::BoxArray &ba,
+                               const amrex::DistributionMapping &dm,
+                               coarse_fine_cuts_t &level_cuts) {
   const GHExt &ext = driver();
+  assert(group.amrex_footprint.empty());
+  assert(!group.coarse_fine);
   if (level.index() == 0)
-    return std::nullopt;
+    return;
   const amrex::IntVect nghost(record.grid_function().nghostzones);
   if (nghost.max() == 0)
-    return std::nullopt;
+    return;
   const std::array<int, dim> &indextype = record.grid_function().indextype;
   const amrex::BoxArray gba = convert(
       ba, amrex::IndexType(
@@ -60,10 +62,11 @@ coarse_fine_layout_of(const GHExt::GroupRecord &record, const level_t level,
   const amrex::FabArrayBase::FPinfo &fp = coarse_fine_fpinfo(
       probe, interpolator_of(record), amrcore.Geom(level.index()),
       amrcore.Geom(level.parent().index()));
+  group.amrex_footprint = fp.ba_fine_patch;
   if (fp.ba_crse_patch.empty())
-    return std::nullopt;
-  return level_cuts.layout_of(fp, gba, dm, nghost,
-                              amrcore.Geom(level.index()).periodicity());
+    return;
+  group.coarse_fine = level_cuts.layout_of(
+      fp, gba, dm, nghost, amrcore.Geom(level.index()).periodicity());
 }
 
 std::optional<amrex::MultiFab>
@@ -111,8 +114,7 @@ level_buffers_ptr make_level_buffers(const level_t level,
                              .amrcore()
                              .refRatio(level.parent().index()),
                          level.index(), record.numvars);
-    group.coarse_fine =
-        coarse_fine_layout_of(record, level, ba, dm, level_cuts);
+    record_coarse_fine_ghosts(group, record, level, ba, dm, level_cuts);
     if (group.coarse_fine && driver().use_subcycling && group_is_integrated(gi))
       group.rk.emplace(*group.coarse_fine, record.numvars, registered_stages());
   }
@@ -134,12 +136,11 @@ const group_buffers_t &buffers_of(const GHExt::PatchData::LevelData &leveldata,
   return buffers_of(leveldata).groups.at(gi.index());
 }
 
-bool layout_matches_footprint(
-    const std::optional<coarse_fine_layout_t> &coarse_fine,
-    const amrex::FabArrayBase::FPinfo &fp) {
-  if (!coarse_fine)
-    return fp.ba_crse_patch.empty();
-  return coarse_fine->footprint == fp.ba_fine_patch;
+bool amrex_footprint_as_recorded(const group_buffers_t &buffers,
+                                 const amrex::FabArrayBase::FPinfo &fp) {
+  if (buffers.amrex_footprint.empty())
+    return fp.ba_crse_patch.empty() && !buffers.coarse_fine;
+  return buffers.amrex_footprint == fp.ba_fine_patch;
 }
 
 } // namespace CarpetX
