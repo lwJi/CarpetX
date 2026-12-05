@@ -13,6 +13,7 @@
 #include <AMReX_IntVect.H>
 #include <AMReX_Interpolater.H>
 #include <AMReX_MultiFab.H>
+#include <AMReX_Periodicity.H>
 
 #include <memory>
 #include <vector>
@@ -31,7 +32,8 @@ public:
   coarse_fine_layout_t layout_of(const amrex::FabArrayBase::FPinfo &fp,
                                  const amrex::BoxArray &gba,
                                  const amrex::DistributionMapping &dm,
-                                 const amrex::IntVect &nghost);
+                                 const amrex::IntVect &nghost,
+                                 const amrex::Periodicity &period);
 
 private:
   struct cut_t {

@@ -12,6 +12,7 @@
 #include <AMReX_IntVect.H>
 #include <AMReX_Interpolater.H>
 #include <AMReX_MultiFab.H>
+#include <AMReX_Periodicity.H>
 #include <AMReX_Vector.H>
 
 #include <algorithm>
@@ -33,7 +34,8 @@ struct rank_cut_t {
 rank_cut_t cut_by_child_rank(const amrex::BoxArray &gba,
                              const amrex::DistributionMapping &dm,
                              const amrex::IntVect &nghost,
-                             const amrex::Box &domain) {
+                             const amrex::Box &domain,
+                             const amrex::Periodicity &period) {
   std::map<int, amrex::BoxList> child_boxes_of;
   for (int k = 0; k < int(gba.size()); ++k)
     child_boxes_of.try_emplace(dm[k], gba.ixType())
@@ -44,15 +46,27 @@ rank_cut_t cut_by_child_rank(const amrex::BoxArray &gba,
   for (const auto &[rank, child_boxes] : child_boxes_of) {
     const amrex::BoxArray mine = amrex::BoxArray(child_boxes).simplified();
     for (int m = 0; m < int(mine.size()); ++m)
-      for (const amrex::Box &ghosts_outside_level :
-           level.complementIn(amrex::grow(mine[m], nghost) & domain)) {
-        fine.push_back(ghosts_outside_level);
+      for (const amrex::Box &ghosts_outside_level_and_its_periodic_images :
+           level.complementIn(amrex::grow(mine[m], nghost) & domain, period)) {
+        fine.push_back(ghosts_outside_level_and_its_periodic_images);
         owner.push_back(rank);
       }
   }
   assert(!owner.empty());
   return {amrex::BoxArray(std::move(fine)),
           amrex::DistributionMapping(std::move(owner))};
+}
+
+[[maybe_unused]] bool cut_holds_footprint_outside_periodic_images_of_level(
+    const amrex::BoxArray &cut, const amrex::BoxArray &amrex_footprint,
+    const amrex::BoxArray &gba, const amrex::Periodicity &period) {
+  const amrex::BoxArray level = gba.simplified();
+  for (int b = 0; b < int(amrex_footprint.size()); ++b)
+    for (const amrex::Box &outside_periodic_images_of_level :
+         level.complementIn(amrex_footprint[b], period))
+      if (!cut.contains(outside_periodic_images_of_level))
+        return false;
+  return true;
 }
 
 std::shared_ptr<const amrex::MultiFab>
@@ -86,7 +100,8 @@ coarse_fine_fpinfo(const amrex::FabArrayBase &fine,
 
 coarse_fine_layout_t coarse_fine_cuts_t::layout_of(
     const amrex::FabArrayBase::FPinfo &fp, const amrex::BoxArray &gba,
-    const amrex::DistributionMapping &dm, const amrex::IntVect &nghost) {
+    const amrex::DistributionMapping &dm, const amrex::IntVect &nghost,
+    const amrex::Periodicity &period) {
   assert(!fp.ba_crse_patch.empty());
   assert(fp.ba_crse_patch.size() == fp.ba_fine_patch.size());
   assert(
@@ -103,10 +118,12 @@ coarse_fine_layout_t coarse_fine_cuts_t::layout_of(
            made.domain == domain;
   });
   if (cut == cuts_.end()) {
-    const rank_cut_t by_rank = cut_by_child_rank(gba, dm, nghost, domain);
+    const rank_cut_t by_rank =
+        cut_by_child_rank(gba, dm, nghost, domain, period);
     assert(by_rank.owner.size() == by_rank.fine.size());
-    assert(by_rank.fine.contains(fp.ba_fine_patch));
     assert(fp.ba_fine_patch.contains(by_rank.fine));
+    assert(cut_holds_footprint_outside_periodic_images_of_level(
+        by_rank.fine, fp.ba_fine_patch, gba, period));
     cuts_.push_back({gba,
                      dm,
                      nghost,

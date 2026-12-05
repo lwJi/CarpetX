@@ -62,7 +62,8 @@ coarse_fine_layout_of(const GHExt::GroupRecord &record, const level_t level,
       amrcore.Geom(level.parent().index()));
   if (fp.ba_crse_patch.empty())
     return std::nullopt;
-  return level_cuts.layout_of(fp, gba, dm, nghost);
+  return level_cuts.layout_of(fp, gba, dm, nghost,
+                              amrcore.Geom(level.index()).periodicity());
 }
 
 std::optional<amrex::MultiFab>
