@@ -114,9 +114,15 @@ ibox_t grid_region(const level_layout_t &layout, const amrex::MultiFab &mfab) {
   return region;
 }
 
-bool fits(const index3 &offset, const index3 &count, const index3 &shape) {
+ibox_t file_region(const index3 &origin, const openPMD::Extent &extent) {
+  const index3 shape = unreversed(extent);
+  return {origin,
+          {origin[0] + shape[0], origin[1] + shape[1], origin[2] + shape[2]}};
+}
+
+bool contains(const ibox_t &outer, const ibox_t &inner) {
   for (int d = 0; d < 3; ++d)
-    if (offset[d] < 0 || offset[d] + count[d] > shape[d])
+    if (inner.lo[d] < outer.lo[d] || inner.hi[d] > outer.hi[d])
       return false;
   return true;
 }
@@ -145,12 +151,6 @@ std::string level_suffix(const level_t level) {
   buf << patch_suffix(level.patch()) << "_lev" << std::setw(2)
       << std::setfill('0') << level.index();
   return buf.str();
-}
-
-void assert_inside(const openPMD::Offset &start, const openPMD::Extent &count,
-                   const openPMD::Extent &extent) {
-  for (int d = 0; d < 3; ++d)
-    assert(start.at(d) + count.at(d) <= extent.at(d));
 }
 
 template <typename T>
@@ -286,9 +286,9 @@ void write_grid(openPMD::Iteration &write_iter,
     const int c = mfab.IndexArray().at(local);
     const ibox_t extbox = make_ibox(mfab.fabbox(c));
     const ibox_t intbox = make_ibox(mfab.box(c));
-    const index3 offset = difference(intbox.lo, region.lo);
-    assert(fits(offset, intbox.shape(), region.shape()));
-    const openPMD::Offset start = reversed<std::uint64_t>(offset);
+    assert(contains(region, intbox));
+    const openPMD::Offset start =
+        reversed<std::uint64_t>(difference(intbox.lo, region.lo));
     const openPMD::Extent count = reversed<std::uint64_t>(intbox.shape());
     const int np = intbox.size();
     const amrex::FArrayBox &fab = mfab[c];
@@ -357,25 +357,24 @@ void read_grid(openPMD::Iteration &read_iter, const checkpoint_record_t &record,
     const int c = mfab.IndexArray().at(local);
     const ibox_t extbox = make_ibox(mfab.fabbox(c));
     const ibox_t intbox = make_ibox(mfab.box(c));
-    const index3 file_offset = difference(intbox.lo, origin);
-    const index3 file_count = intbox.shape();
-    const openPMD::Offset start = reversed<std::uint64_t>(file_offset);
-    const openPMD::Extent count = reversed<std::uint64_t>(file_count);
+    const openPMD::Offset start =
+        reversed<std::uint64_t>(difference(intbox.lo, origin));
+    const openPMD::Extent count = reversed<std::uint64_t>(intbox.shape());
     const int np = intbox.size();
     amrex::FArrayBox &fab = mfab[c];
     for (std::size_t vi = 0; vi < components.size(); ++vi) {
-      const index3 file_shape = unreversed(components.at(vi).getExtent());
-      if (!fits(file_offset, file_count, file_shape))
+      const ibox_t held = file_region(origin, components.at(vi).getExtent());
+      if (!contains(held, intbox)) {
+        const index3 shape = intbox.shape();
         CCTK_VERROR("The openPMD checkpoint \"%s\" holds the points "
                     "[%d,%d,%d] to [%d,%d,%d] of mesh \"%s\", but this run "
                     "reads its box %d at [%d,%d,%d] with %dx%dx%d points, "
                     "which lies outside them.",
-                    filename.c_str(), origin[0], origin[1], origin[2],
-                    origin[0] + file_shape[0] - 1,
-                    origin[1] + file_shape[1] - 1,
-                    origin[2] + file_shape[2] - 1, meshname.c_str(), c,
-                    intbox.lo[0], intbox.lo[1], intbox.lo[2], file_count[0],
-                    file_count[1], file_count[2]);
+                    filename.c_str(), held.lo[0], held.lo[1], held.lo[2],
+                    held.hi[0] - 1, held.hi[1] - 1, held.hi[2] - 1,
+                    meshname.c_str(), c, intbox.lo[0], intbox.lo[1],
+                    intbox.lo[2], shape[0], shape[1], shape[2]);
+      }
       if (intbox == extbox) {
         load_raw(components.at(vi), fab.dataPtr() + vi * np, start, count);
         continue;
@@ -412,11 +411,13 @@ void read_array(openPMD::Iteration &read_iter, const buffer_id_t &id,
   std::vector<openPMD::MeshRecordComponent> components =
       read_components(mesh, meshname, id);
 
+  const index3 origin{0, 0, 0};
   const openPMD::Offset start{0, 0, 0};
   const openPMD::Extent count = reversed<std::uint64_t>(array.shape);
   const std::size_t varsize = num_points(array.shape) * size_of(array.vartype);
   for (std::size_t vi = 0; vi < components.size(); ++vi) {
-    assert_inside(start, count, components.at(vi).getExtent());
+    assert(contains(file_region(origin, components.at(vi).getExtent()),
+                    file_region(origin, count)));
     load_array(components.at(vi), array.vartype,
                static_cast<char *>(array.data) + vi * varsize, start, count);
   }
