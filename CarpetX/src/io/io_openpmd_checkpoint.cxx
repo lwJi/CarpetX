@@ -104,15 +104,13 @@ level_layout_t layout_of(const checkpoint_record_t &record,
 }
 
 ibox_t grid_region(const level_layout_t &layout, const amrex::MultiFab &mfab) {
-  assert(mfab.size() > 0);
-  amrex::Box bounds = mfab.box(0);
-  for (int c = 1; c < mfab.size(); ++c)
-    bounds.minBox(mfab.box(c));
-  const ibox_t bbox = make_ibox(bounds);
-  ibox_t region;
-  for (int d = 0; d < 3; ++d) {
-    region.lo[d] = std::min(layout.idomain.lo[d], bbox.lo[d]);
-    region.hi[d] = std::max(layout.idomain.hi[d], bbox.hi[d]);
+  ibox_t region = layout.idomain;
+  for (int c = 0; c < mfab.size(); ++c) {
+    const ibox_t box = make_ibox(mfab.box(c));
+    for (int d = 0; d < 3; ++d) {
+      region.lo[d] = std::min(region.lo[d], box.lo[d]);
+      region.hi[d] = std::max(region.hi[d], box.hi[d]);
+    }
   }
   return region;
 }
@@ -363,6 +361,18 @@ void read_grid(openPMD::Iteration &read_iter, const checkpoint_record_t &record,
   const index3 origin =
       stored_origin ? unreversed(*stored_origin) : layout.idomain.lo;
 
+  std::vector<ibox_t> regions;
+  regions.reserve(components.size());
+  for (const openPMD::MeshRecordComponent &component : components) {
+    const openPMD::Extent extent = component.getExtent();
+    if (extent.size() != 3)
+      CCTK_VERROR("The openPMD checkpoint \"%s\" iteration %d holds mesh "
+                  "\"%s\" with %d dimensions, but a grid mesh has 3.",
+                  filename.c_str(), record.iteration, meshname.c_str(),
+                  int(extent.size()));
+    regions.push_back(file_region(origin, extent));
+  }
+
   amrex::MultiFab &mfab = *grid.mfab;
   for (int local = 0; local < mfab.local_size(); ++local) {
     const int c = mfab.IndexArray().at(local);
@@ -374,13 +384,7 @@ void read_grid(openPMD::Iteration &read_iter, const checkpoint_record_t &record,
     const int np = intbox.size();
     amrex::FArrayBox &fab = mfab[c];
     for (std::size_t vi = 0; vi < components.size(); ++vi) {
-      const openPMD::Extent extent = components.at(vi).getExtent();
-      if (extent.size() != 3)
-        CCTK_VERROR("The openPMD checkpoint \"%s\" iteration %d holds mesh "
-                    "\"%s\" with %d dimensions, but a grid mesh has 3.",
-                    filename.c_str(), record.iteration, meshname.c_str(),
-                    int(extent.size()));
-      const ibox_t held = file_region(origin, extent);
+      const ibox_t &held = regions.at(vi);
       if (!contains(held, intbox)) {
         const index3 shape = intbox.shape();
         CCTK_VERROR("The openPMD checkpoint \"%s\" iteration %d holds the "
