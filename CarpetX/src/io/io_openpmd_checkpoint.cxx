@@ -350,10 +350,18 @@ void read_grid(openPMD::Iteration &read_iter, const checkpoint_record_t &record,
   std::vector<openPMD::MeshRecordComponent> components =
       read_components(mesh, meshname, id);
 
-  const index3 origin = mesh.containsAttribute("indexOrigin")
-                            ? unreversed(mesh.getAttribute("indexOrigin")
-                                             .get<std::vector<std::int64_t> >())
-                            : layout.idomain.lo;
+  const std::optional<std::vector<std::int64_t> > stored_origin =
+      mesh.containsAttribute("indexOrigin")
+          ? std::optional(mesh.getAttribute("indexOrigin")
+                              .get<std::vector<std::int64_t> >())
+          : std::nullopt;
+  if (stored_origin && stored_origin->size() != 3)
+    CCTK_VERROR("The openPMD checkpoint \"%s\" iteration %d holds mesh \"%s\" "
+                "with an indexOrigin of %d entries, but a grid mesh has 3.",
+                filename.c_str(), record.iteration, meshname.c_str(),
+                int(stored_origin->size()));
+  const index3 origin =
+      stored_origin ? unreversed(*stored_origin) : layout.idomain.lo;
 
   amrex::MultiFab &mfab = *grid.mfab;
   for (int local = 0; local < mfab.local_size(); ++local) {
@@ -366,15 +374,21 @@ void read_grid(openPMD::Iteration &read_iter, const checkpoint_record_t &record,
     const int np = intbox.size();
     amrex::FArrayBox &fab = mfab[c];
     for (std::size_t vi = 0; vi < components.size(); ++vi) {
-      const ibox_t held = file_region(origin, components.at(vi).getExtent());
+      const openPMD::Extent extent = components.at(vi).getExtent();
+      if (extent.size() != 3)
+        CCTK_VERROR("The openPMD checkpoint \"%s\" iteration %d holds mesh "
+                    "\"%s\" with %d dimensions, but a grid mesh has 3.",
+                    filename.c_str(), record.iteration, meshname.c_str(),
+                    int(extent.size()));
+      const ibox_t held = file_region(origin, extent);
       if (!contains(held, intbox)) {
         const index3 shape = intbox.shape();
-        CCTK_VERROR("The openPMD checkpoint \"%s\" holds the points "
-                    "[%d,%d,%d] to [%d,%d,%d] of mesh \"%s\", but this run "
-                    "reads its box %d at [%d,%d,%d] with %dx%dx%d points, "
+        CCTK_VERROR("The openPMD checkpoint \"%s\" iteration %d holds the "
+                    "points [%d,%d,%d] to [%d,%d,%d] of mesh \"%s\", but this "
+                    "run reads its box %d at [%d,%d,%d] with %dx%dx%d points, "
                     "which lies outside them.",
-                    filename.c_str(), held.lo[0], held.lo[1], held.lo[2],
-                    held.hi[0] - 1, held.hi[1] - 1, held.hi[2] - 1,
+                    filename.c_str(), record.iteration, held.lo[0], held.lo[1],
+                    held.lo[2], held.hi[0] - 1, held.hi[1] - 1, held.hi[2] - 1,
                     meshname.c_str(), c, intbox.lo[0], intbox.lo[1],
                     intbox.lo[2], shape[0], shape[1], shape[2]);
       }
