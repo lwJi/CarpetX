@@ -104,8 +104,11 @@ level_layout_t layout_of(const checkpoint_record_t &record,
 }
 
 ibox_t grid_region(const level_layout_t &layout, const amrex::MultiFab &mfab) {
-  assert(!mfab.boxArray().empty());
-  const ibox_t bbox = make_ibox(mfab.boxArray().minimalBox());
+  assert(mfab.size() > 0);
+  amrex::Box bounds = mfab.box(0);
+  for (int c = 1; c < mfab.size(); ++c)
+    bounds.minBox(mfab.box(c));
+  const ibox_t bbox = make_ibox(bounds);
   ibox_t region;
   for (int d = 0; d < 3; ++d) {
     region.lo[d] = std::min(layout.idomain.lo[d], bbox.lo[d]);
