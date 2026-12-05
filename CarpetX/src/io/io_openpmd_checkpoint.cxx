@@ -17,6 +17,7 @@
 
 #include <mpi.h>
 
+#include <algorithm>
 #include <array>
 #include <cassert>
 #include <cstddef>
@@ -95,6 +96,24 @@ level_layout_t level_layout(const amrex::Geometry &geom) {
 level_layout_t layout_of(const checkpoint_record_t &record,
                          const level_t level) {
   return level_layout(record.level_record(level).geom);
+}
+
+ibox_t grid_region(const level_layout_t &layout, const amrex::MultiFab &mfab) {
+  assert(!mfab.boxArray().empty());
+  const ibox_t bbox = make_ibox(mfab.boxArray().minimalBox());
+  ibox_t region;
+  for (int d = 0; d < 3; ++d) {
+    region.lo[d] = std::min(layout.idomain.lo[d], bbox.lo[d]);
+    region.hi[d] = std::max(layout.idomain.hi[d], bbox.hi[d]);
+  }
+  return region;
+}
+
+bool fits(const index3 &offset, const index3 &count, const index3 &shape) {
+  for (int d = 0; d < 3; ++d)
+    if (offset[d] < 0 || offset[d] + count[d] > shape[d])
+      return false;
+  return true;
 }
 
 std::string series_name(const std::string &dir, const std::string &file,
@@ -216,7 +235,8 @@ void write_grid(openPMD::Iteration &write_iter,
                 const checkpoint_record_t &record, const buffer_id_t &id,
                 const grid_buffer_t &grid) {
   const level_layout_t layout = layout_of(record, *id.level);
-  const index3 shape = layout.idomain.shape();
+  const amrex::MultiFab &mfab = *grid.mfab;
+  const ibox_t region = grid_region(layout, mfab);
 
   const std::string meshname = mesh_name(id);
   if (io_verbose)
@@ -226,16 +246,20 @@ void write_grid(openPMD::Iteration &write_iter,
 
   mesh.setGeometry(openPMD::Mesh::Geometry::cartesian);
   mesh.setAxisLabels(std::vector<std::string>{"z", "y", "x"});
-  std::vector<CCTK_REAL> spacing(3);
-  for (int d = 0; d < 3; ++d)
-    spacing.at(2 - d) =
-        (layout.xhi[d] - layout.xlo[d]) / CCTK_REAL(shape[d] - 1);
-  mesh.setGridSpacing(spacing);
-  mesh.setGridGlobalOffset(reversed<double>(layout.xlo));
+  const index3 domain_shape = layout.idomain.shape();
+  const index3 region_shift = difference(region.lo, layout.idomain.lo);
+  std::array<CCTK_REAL, 3> spacing, region_xlo;
+  for (int d = 0; d < 3; ++d) {
+    spacing[d] =
+        (layout.xhi[d] - layout.xlo[d]) / CCTK_REAL(domain_shape[d] - 1);
+    region_xlo[d] = layout.xlo[d] + CCTK_REAL(region_shift[d]) * spacing[d];
+  }
+  mesh.setGridSpacing(reversed<CCTK_REAL>(spacing));
+  mesh.setGridGlobalOffset(reversed<double>(region_xlo));
+  mesh.setAttribute("indexOrigin", reversed<std::int64_t>(region.lo));
   mesh.setGridUnitSI(Unit::length);
   mesh.setTimeOffset(CCTK_REAL(0));
 
-  const amrex::MultiFab &mfab = *grid.mfab;
   const amrex::IndexType &indextype = mfab.ixType();
   const std::vector<double> position{0.5 * indextype.cellCentered(2),
                                      0.5 * indextype.cellCentered(1),
@@ -249,7 +273,7 @@ void write_grid(openPMD::Iteration &write_iter,
   }
 
   const openPMD::Dataset dataset(openPMD::determineDatatype<CCTK_REAL>(),
-                                 reversed<std::uint64_t>(shape));
+                                 reversed<std::uint64_t>(region.shape()));
   for (openPMD::MeshRecordComponent &component : components)
     component.resetDataset(dataset);
 
@@ -257,10 +281,10 @@ void write_grid(openPMD::Iteration &write_iter,
     const int c = mfab.IndexArray().at(local);
     const ibox_t extbox = make_ibox(mfab.fabbox(c));
     const ibox_t intbox = make_ibox(mfab.box(c));
-    const openPMD::Offset start =
-        reversed<std::uint64_t>(difference(intbox.lo, layout.idomain.lo));
+    const index3 offset = difference(intbox.lo, region.lo);
+    assert(fits(offset, intbox.shape(), region.shape()));
+    const openPMD::Offset start = reversed<std::uint64_t>(offset);
     const openPMD::Extent count = reversed<std::uint64_t>(intbox.shape());
-    assert_inside(start, count, dataset.extent);
     const int np = intbox.size();
     const amrex::FArrayBox &fab = mfab[c];
     for (std::size_t vi = 0; vi < components.size(); ++vi) {
