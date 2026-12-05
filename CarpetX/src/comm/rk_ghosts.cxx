@@ -411,10 +411,9 @@ void FillRKBoundary(const level_t child, const std::span<const gi_t> states,
       continue;
 
     const group_buffers_t &buffers = buffers_of(leveldata, gi);
-    assert(layout_matches_footprint(
-        buffers.coarse_fine,
-        coarse_fine_fpinfo(mfab, interpolator_of(groupdata.record), fgeom,
-                           cgeom)));
+    assert(amrex_footprint_as_recorded(
+        buffers, coarse_fine_fpinfo(mfab, interpolator_of(groupdata.record),
+                                    fgeom, cgeom)));
     const std::optional<rk_buffers_t> &rk = buffers.rk;
     assert(rk.has_value() == buffers.coarse_fine.has_value());
     if (!rk)

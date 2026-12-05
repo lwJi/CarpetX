@@ -76,7 +76,7 @@ STEMS = {
         "prolongate_3d_rf2": "the prolongation operators, and the choice of one per group",
         "buffers": "what `comm/` keeps on a level and its lifetime, and the one writer of each buffer: `flux_register_writer_t` of the flux registers and their scratch, `rk_source_writer_t` of the RK sources, `coarse_fine_patch_writer_t` of the coarse-fine patches; the cell volume has none",
         "rk_bands": "what a level holds of its parent's RK step and when it may be read",
-        "coarse_fine_placement": "how a level's coarse-fine ghosts are cut into boxes and which rank owns each, the two patches a fill of them works in, and the footprint AMReX gives for them",
+        "coarse_fine_placement": "how a level's coarse-fine ghosts are cut into boxes and which rank owns each, the two patches a fill of them works in, and the footprint AMReX gives for them, which the cut equals once the level's periodic images are taken out",
         "checkpoint_bands": "the bands of a level a checkpoint carries, each under its tag",
         "timelevels": "which time levels a request covers",
         "group_selection": "which of the groups asked for an exchange acts on",

@@ -1014,8 +1014,10 @@ struct reader_t {
                   "fine level's boxes, so this run assigned them differently "
                   "than the run that wrote the checkpoint, or the checkpoint "
                   "is from a CarpetX that placed the RK bands with AMReX's "
-                  "knapsack map. Recover from a time-aligned checkpoint, "
-                  "which carries no RK bands.",
+                  "knapsack map, or from one whose RK bands covered the "
+                  "ghosts beyond a periodic face that the fine level's own "
+                  "periodic image fills. Recover from a time-aligned "
+                  "checkpoint, which carries no RK bands.",
                   filename.c_str(), component.index(), id.name().c_str(),
                   written_lo[0], written_lo[1], written_lo[2], written_dims[0],
                   written_dims[1], written_dims[2], lo[0], lo[1], lo[2],

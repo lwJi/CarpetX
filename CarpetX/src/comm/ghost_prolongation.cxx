@@ -88,11 +88,11 @@ void prolongate_from_parent(task_manager &tasks2,
   if (mfab.nGrowVect().max() == 0)
     return;
 
-  const std::optional<coarse_fine_layout_t> &coarse_fine =
-      buffers_of(leveldata, gi).coarse_fine;
-  assert(layout_matches_footprint(
-      coarse_fine, coarse_fine_fpinfo(mfab, interpolator_of(groupdata.record),
-                                      fgeom, cgeom)));
+  const group_buffers_t &buffers = buffers_of(leveldata, gi);
+  assert(amrex_footprint_as_recorded(
+      buffers, coarse_fine_fpinfo(mfab, interpolator_of(groupdata.record),
+                                  fgeom, cgeom)));
+  const std::optional<coarse_fine_layout_t> &coarse_fine = buffers.coarse_fine;
   if (!coarse_fine) {
     if (do_sync)
       FillPatch_Sync(tasks2, mfab, fgeom);

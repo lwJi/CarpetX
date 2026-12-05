@@ -315,6 +315,9 @@ concept writes_buffers =
     requires(Buffers buffers) { buffers.groups.at(0).coarse_fine.reset(); } ||
     requires(Buffers buffers) {
       *buffers.groups.at(0).coarse_fine = coarse_fine_layout_t();
+    } ||
+    requires(Buffers buffers) {
+      buffers.groups.at(0).amrex_footprint = amrex::BoxArray();
     } || requires(Buffers buffers) { buffers.groups.at(0).rk.reset(); } ||
     requires(Buffers buffers) {
       buffers.groups.at(0)
@@ -329,9 +332,19 @@ concept writes_buffers =
 
 template <class Group>
 concept writes_group_buffers =
-    requires(Group group) { group.flux.reset(); } || requires(Group group) {
-      group.coarse_fine.reset();
-    } || requires(Group group) { group.rk.reset(); };
+    requires(Group group) { group.flux.reset(); } ||
+    requires(Group group) { group.coarse_fine.reset(); } ||
+    requires(Group group) { group.amrex_footprint = amrex::BoxArray(); } ||
+    requires(Group group) { group.rk.reset(); };
+
+template <class Group>
+concept assigns_amrex_footprint =
+    requires(Group group) { group.amrex_footprint = amrex::BoxArray(); };
+
+template <class Layout>
+concept holds_amrex_footprint = requires(const Layout &layout) {
+  layout.footprint;
+} || requires(const Layout &layout) { layout.amrex_footprint; };
 
 template <class Sealed, class Writer>
 concept can_open = requires(const Sealed &sealed, const Writer &writer) {
@@ -535,6 +548,31 @@ static_assert(!local_cctkGH_takes<GHExt, int, int, int>);
 
 static_assert(std::is_same_v<decltype(group_buffers_t::coarse_fine),
                              std::optional<coarse_fine_layout_t>>);
+static_assert(std::is_same_v<decltype(group_buffers_t::amrex_footprint),
+                             amrex::BoxArray>);
+static_assert(std::is_same_v<decltype((std::declval<const group_buffers_t &>()
+                                           .amrex_footprint)),
+                             const amrex::BoxArray &>);
+static_assert(holds_amrex_footprint<group_buffers_t>);
+static_assert(!holds_amrex_footprint<coarse_fine_layout_t>);
+static_assert(assigns_amrex_footprint<group_buffers_t &>);
+static_assert(!assigns_amrex_footprint<const group_buffers_t &>);
+static_assert(
+    !assigns_amrex_footprint<decltype(buffers_of(
+        std::declval<GHExt::PatchData::LevelData &>(), std::declval<gi_t>()))>);
+static_assert(
+    std::is_same_v<decltype(std::declval<coarse_fine_cuts_t &>().layout_of(
+                       std::declval<const amrex::FabArrayBase::FPinfo &>(),
+                       std::declval<const amrex::BoxArray &>(),
+                       std::declval<const amrex::DistributionMapping &>(),
+                       std::declval<const amrex::IntVect &>(),
+                       std::declval<const amrex::Periodicity &>())),
+                   std::optional<coarse_fine_layout_t>>);
+static_assert(
+    std::is_same_v<decltype(amrex_footprint_as_recorded(
+                       std::declval<const group_buffers_t &>(),
+                       std::declval<const amrex::FabArrayBase::FPinfo &>())),
+                   bool>);
 static_assert(
     std::is_same_v<decltype(group_buffers_t::rk), std::optional<rk_buffers_t>>);
 static_assert(std::is_copy_assignable_v<coarse_fine_layout_t>);

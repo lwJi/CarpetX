@@ -119,6 +119,7 @@ struct rk_buffers_t {
 struct group_buffers_t {
   std::optional<sealed_flux_buffers_t> flux;
   std::optional<coarse_fine_layout_t> coarse_fine;
+  amrex::BoxArray amrex_footprint;
   std::optional<rk_buffers_t> rk;
 };
 
@@ -133,9 +134,8 @@ const group_buffers_t &
 buffers_of(const GHExt::PatchData::LevelData &leveldata, gi_t gi,
            std::source_location site = std::source_location::current());
 
-bool layout_matches_footprint(
-    const std::optional<coarse_fine_layout_t> &coarse_fine,
-    const amrex::FabArrayBase::FPinfo &fp);
+bool amrex_footprint_as_recorded(const group_buffers_t &buffers,
+                                 const amrex::FabArrayBase::FPinfo &fp);
 
 } // namespace CarpetX
 
