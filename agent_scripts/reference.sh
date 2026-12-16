@@ -74,6 +74,10 @@ if [ "$(basename "$testdir")" != test ] || [ "$name.par" != "$(basename "$parfil
   echo "✗ expected <Thorn>/test/<name>.par, got $1" >&2
   exit 1
 fi
+if ! [[ "$testdir" -ef "$repo/$thorn/test" ]]; then
+  echo "✗ parfile does not belong to checkout $repo: $1" >&2
+  exit 1
+fi
 
 extensions="$(sed -n -E 's/^[[:space:]]*EXTENSIONS[[:space:]]+(.*)$/\1/Ip' "$testdir/test.ccl" 2>/dev/null | tr -s '[:space:]' ' ')"
 extensions="${extensions:-tsv }"
