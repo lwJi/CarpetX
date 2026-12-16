@@ -4,8 +4,9 @@
 #
 #   - the tree CACTUSX names, when its arrangements/CarpetX is this checkout;
 #   - else, when this checkout is a git worktree and that arrangement is its
-#     main checkout, the shadow tree $CACTUSX/worktrees/<id>/Cactus, <id>
-#     being the name git keeps this worktree under (.git/worktrees/<id>):
+#     main checkout, the shadow tree $CACTUSX/worktrees/CarpetX/<id>/Cactus,
+#     <id> being the name git keeps this worktree under (.git/worktrees/<id>),
+#     which is unique in this repo only, hence the CarpetX/ above it:
 #     the flesh and every other arrangement symlinked from the tree CACTUSX
 #     names, arrangements/CarpetX symlinked to this worktree, and configs/,
 #     exe/ and TEST/ of its own, so worktrees build and test side by side.
@@ -26,7 +27,7 @@ _base="$(cd "$CACTUSX" 2>/dev/null && pwd -P)" || {
   return 1
 }
 
-for _d in "$_base"/worktrees/*; do
+for _d in "$_base"/worktrees/CarpetX/*; do
   if [ -L "$_d/worktree" ] && [ ! -e "$_d/worktree" ]; then
     echo "pruning $_d (its worktree $(readlink "$_d/worktree") is gone)"
     rm -rf "$_d"
@@ -39,7 +40,7 @@ if ! [[ "$_base/arrangements/CarpetX" -ef "$repo" ]]; then
     echo "✗ $_base/arrangements/CarpetX is neither $repo nor the main checkout of that worktree" >&2
     return 1
   fi
-  _shadow="$_base/worktrees/$(basename "$_gitdir")"
+  _shadow="$_base/worktrees/CarpetX/$(basename "$_gitdir")"
   rm -rf "$_shadow/Cactus/arrangements" &&
     mkdir -p "$_shadow/Cactus/arrangements" &&
     ln -sfn "$repo" "$_shadow/worktree" &&
