@@ -21,7 +21,7 @@ An incremental build takes ~30 s and the testsuite ~1 min, but a from-clean buil
 
 ### In a git worktree
 
-The same scripts work unchanged in a git worktree of this repo. `$CACTUSX/arrangements/CarpetX` is the main checkout, so a worktree gets a Cactus tree of its own, `$CACTUSX/worktrees/CarpetX/<id>/Cactus` (`<id>` is the name git keeps the worktree under, `.git/worktrees/<id>`), which `agent_scripts/cactus-tree.sh` makes on the first run and deletes, on the next run from any checkout, once the worktree is gone. Its first `build.sh` compiles from scratch (give it the 10-minute timeout), and prints the executable it built, which is in that tree. Run a worktree's own `agent_scripts/`, never the main checkout's: a script builds and tests the checkout it is in.
+The same scripts work unchanged in a git worktree of this repo. `$CACTUSX/arrangements/CarpetX` is the main checkout, so a worktree gets a Cactus tree of its own, `.cactus/Cactus` inside the worktree, which `agent_scripts/cactus-tree.sh` makes on the first run; git ignores it, and it goes when the worktree is removed. Its `arrangements/CarpetX` is a symlink back to the worktree, so do not follow symlinks when searching one. Its first `build.sh` compiles from scratch (give it the 10-minute timeout), and prints the executable it built, which is in that tree. Run a worktree's own `agent_scripts/`, never the main checkout's: a script builds and tests the checkout it is in.
 
 ### Inside an sbx sandbox
 
