@@ -36,8 +36,10 @@ if ! [[ "$_base/arrangements/CarpetX" -ef "$repo" ]]; then
     mkdir -p "$CACTUSX/arrangements" &&
     echo '*' > "$repo/.cactus/.gitignore" &&
     ln -sf "$_base/Makefile" "$_base/lib" "$_base/src" "$CACTUSX/" &&
-    ln -s "$_base"/arrangements/* "$CACTUSX/arrangements/" &&
-    ln -sfn "$repo" "$CACTUSX/arrangements/CarpetX" || return 1
+    ln -s "$repo" "$CACTUSX/arrangements/CarpetX" || return 1
+  for _arr in "$_base"/arrangements/*; do
+    [ "${_arr##*/}" = CarpetX ] || ln -s "$_arr" "$CACTUSX/arrangements/" || return 1
+  done
 fi
 
 if ! [[ "$CACTUSX/arrangements/CarpetX" -ef "$repo" ]]; then
