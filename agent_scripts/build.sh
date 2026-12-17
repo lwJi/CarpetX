@@ -11,15 +11,24 @@ if [ -z "$cfg" ] || [ -z "$thornlist" ]; then
   exit 1
 fi
 
+# --fresh deletes the configuration, so it is only for a tree that has none.
+# One that is there but incomplete, by the flesh Makefile's own test, is
+# what a failed configure or reconfigure leaves: its objects, options and
+# config.log are the user's to delete.
+config="$CACTUSX/configs/carpetx"
+if [ -d "$config" ] && [ ! -f "$config/config-data/cctk_Config.h" ]; then
+  echo "✗ incomplete configuration: $config (a configure failed or was interrupted; see config-data/ there)" >&2
+  echo "  To configure and build from scratch: rm -rf '$config'" >&2
+  exit 1
+fi
+
 compile() (
   cd "$CACTUSX" || exit 1
-  if [ -f configs/carpetx/config-data/cctk_Config.h ]; then
+  if [ -d configs/carpetx ]; then
     Compile-ETK -e carpetx -j8 -c "$cfg" -t "$thornlist"
   else
-    # No complete configuration yet, by the flesh Makefile's own test: the
-    # first build in a shadow tree, or in a new Cactus tree. The "yes"
-    # answers the flesh's "Setup configuration carpetx (yes)?", which takes
-    # an unreadable stdin as a no.
+    # The "yes" answers the flesh's "Setup configuration carpetx (yes)?",
+    # which takes an unreadable stdin as a no.
     Compile-ETK --fresh -e carpetx -j8 -c "$cfg" -t "$thornlist" <<< yes
   fi
 )
@@ -27,12 +36,12 @@ compile() (
 log="$CACTUSX/last-build.log"
 if compile > "$log" 2>&1; then
   echo "✓ build $CACTUSX/exe/cactus_carpetx"
-  python3 "$repo/scripts/lint" symbols "$CACTUSX/configs/carpetx/build/CarpetX"
+  python3 "$repo/scripts/lint" symbols "$config/build/CarpetX"
 else
   echo "--- first error lines ---"
   grep -n -m 12 -E 'error:|Error|\*\*\*' "$log" || echo "(no obvious error lines)"
   echo "--- last 40 lines ---"
   tail -40 "$log"
-  echo "✗ build failed — full log: $log, build dir: $CACTUSX/configs/carpetx" >&2
+  echo "✗ build failed — full log: $log, build dir: $config" >&2
   exit 1
 fi
