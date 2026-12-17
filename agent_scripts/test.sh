@@ -5,6 +5,10 @@
 log="$CACTUSX/last-test.log"
 summary="$CACTUSX/TEST/carpetx/summary.log"
 
+# The testsuite target does nothing and exits 0 when the configuration has no
+# ThornList, so a summary of an earlier run must not be there to be read
+rm -f "$summary" || exit 1
+
 # PROMPT=no makes RunTest.pl take the default answer for every prompt,
 # so the testsuite runs non-interactively regardless of TTY
 if ! (
