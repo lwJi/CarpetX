@@ -1,12 +1,13 @@
 #!/bin/bash
 
-if [ -z "${CACTUSX:-}" ]; then
-  echo "✗ missing required env var: CACTUSX (the Cactus tree with this repo symlinked at arrangements/CarpetX)" >&2
-  exit 1
-fi
+. "$(dirname "${BASH_SOURCE[0]}")/cactus-tree.sh" || exit 1
 
 log="$CACTUSX/last-test.log"
 summary="$CACTUSX/TEST/carpetx/summary.log"
+
+# The testsuite target does nothing and exits 0 when the configuration has no
+# ThornList, so a summary of an earlier run must not be there to be read
+rm -f "$summary" || exit 1
 
 # PROMPT=no makes RunTest.pl take the default answer for every prompt,
 # so the testsuite runs non-interactively regardless of TTY
@@ -23,7 +24,6 @@ fi
 if [ -f "$summary" ] && grep -Eq 'Number failed *-> *0' "$summary"; then
   # The parfiles under <Thorn>/test/errors must abort with the text of
   # their .expect sidecar; the testsuite cannot express that
-  repo="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
   if ! python3 "$repo/scripts/expect-error.py" "$CACTUSX/exe/cactus_carpetx" "$repo"/*/test/errors; then
     echo "✗ test: an expected-failure parfile did not fail as expected" >&2
     exit 1
