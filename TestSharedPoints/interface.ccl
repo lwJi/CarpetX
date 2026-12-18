@@ -1,0 +1,36 @@
+IMPLEMENTS: TestSharedPoints
+
+USES INCLUDE HEADER: loop.hxx
+
+
+
+CCTK_REAL u_vvv TYPE=GF CENTERING={VVV} TAGS='checkpoint="no" restrict="no"' "A number that no other copy of the point holds until the group is synced"
+
+CCTK_REAL hi_vvv TYPE=GF CENTERING={VVV} TAGS='checkpoint="no" restrict="no"'
+{
+  hi_vvv_x hi_vvv_y hi_vvv_z
+} "u_vvv at the next point up in the x, y and z direction"
+
+CCTK_REAL lev_vvv TYPE=GF CENTERING={VVV} TAGS='checkpoint="no" restrict="no"' "The refinement level whose box wrote the point"
+
+
+
+CCTK_REAL u_vcc TYPE=GF CENTERING={VCC} TAGS='checkpoint="no" restrict="no"' "A number that no other copy of the point holds until the group is synced"
+
+CCTK_REAL hi_vcc TYPE=GF CENTERING={VCC} TAGS='checkpoint="no" restrict="no"'
+{
+  hi_vcc_x
+} "u_vcc at the next point up in the x direction"
+
+CCTK_REAL lev_vcc TYPE=GF CENTERING={VCC} TAGS='checkpoint="no" restrict="no"' "The refinement level whose box wrote the point"
+
+
+
+CCTK_REAL u_cvv TYPE=GF CENTERING={CVV} TAGS='checkpoint="no" restrict="no"' "A number that no other copy of the point holds until the group is synced"
+
+CCTK_REAL hi_cvv TYPE=GF CENTERING={CVV} TAGS='checkpoint="no" restrict="no"'
+{
+  hi_cvv_y hi_cvv_z
+} "u_cvv at the next point up in the y and z direction"
+
+CCTK_REAL lev_cvv TYPE=GF CENTERING={CVV} TAGS='checkpoint="no" restrict="no"' "The refinement level whose box wrote the point"
