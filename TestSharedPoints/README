@@ -1,0 +1,23 @@
+Cactus Code Thorn TestSharedPoints
+Author(s)    : Liwei Ji <jiliwei.phys@gmail.com>
+Maintainer(s): Liwei Ji <jiliwei.phys@gmail.com>
+Licence      : LGPL
+--------------------------------------------------------------------------
+
+1. Purpose
+
+Two boxes of a level that touch both store the nodal points on the face
+between them, and a box that spans a periodic domain stores the first and
+the last node of a nodal direction, which are one point. This thorn aborts
+unless a sync leaves every such copy of a point equal.
+
+A scheduled routine sees one box, and no box holds its neighbour's copy of
+a shared point. The thorn therefore writes a number into u that differs in
+every copy, syncs u, copies u one point down into hi, and syncs hi: the
+ghost point below a box's lower face then holds the neighbour's copy of the
+point on that face, which the check compares with the box's own copy. A
+third field, lev, holds the refinement level and is synced too, so that the
+check can skip a ghost point that was interpolated from the coarser level.
+
+There is one set of fields for a vertex (VVV), a face (VCC) and an edge
+(CVV) centred group.

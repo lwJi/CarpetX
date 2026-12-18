@@ -215,9 +215,8 @@ void define_point_type() {
     grid.loop_all<0, 0, 0>(grid.nghostzones,
                            [&](const Loop::PointDesc &p) ARITH_INLINE {
                              if (gf_ind(p.I) != tile.component().index()) {
-                               assert(gf_pt(p.I) == int(point_type_t::undf) ||
-                                      gf_pt(p.I) == int(point_type_t::bdry));
-                               gf_pt(p.I) = int(point_type_t::sync);
+                               if (gf_pt(p.I) != int(point_type_t::rest))
+                                 gf_pt(p.I) = int(point_type_t::sync);
                              }
                            });
   });

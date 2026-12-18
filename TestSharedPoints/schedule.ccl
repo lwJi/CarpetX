@@ -1,0 +1,36 @@
+STORAGE: u_vvv hi_vvv lev_vvv
+STORAGE: u_vcc hi_vcc lev_vcc
+STORAGE: u_cvv hi_cvv lev_cvv
+
+SCHEDULE TestSharedPoints_Init AT initial
+{
+  LANG: C
+  WRITES: u_vvv(interior) lev_vvv(interior)
+  WRITES: u_vcc(interior) lev_vcc(interior)
+  WRITES: u_cvv(interior) lev_cvv(interior)
+  SYNC: u_vvv lev_vvv
+  SYNC: u_vcc lev_vcc
+  SYNC: u_cvv lev_cvv
+} "Give every box's copy of a point its own number, record the level, and sync both"
+
+SCHEDULE TestSharedPoints_Shift AT postinitial
+{
+  LANG: C
+  READS: u_vvv(everywhere)
+  READS: u_vcc(everywhere)
+  READS: u_cvv(everywhere)
+  WRITES: hi_vvv(interior)
+  WRITES: hi_vcc(interior)
+  WRITES: hi_cvv(interior)
+  SYNC: hi_vvv
+  SYNC: hi_vcc
+  SYNC: hi_cvv
+} "Copy each box's u one point down in every nodal direction, and sync the copy into the neighbouring boxes' ghosts"
+
+SCHEDULE TestSharedPoints_Check AT postinitial AFTER TestSharedPoints_Shift
+{
+  LANG: C
+  READS: u_vvv(interior) hi_vvv(everywhere) lev_vvv(everywhere)
+  READS: u_vcc(interior) hi_vcc(everywhere) lev_vcc(everywhere)
+  READS: u_cvv(interior) hi_cvv(everywhere) lev_cvv(everywhere)
+} "Abort unless each box's u equals the copy its lower neighbour on the same level carried over"

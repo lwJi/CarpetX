@@ -1,0 +1,2 @@
+# 1:iteration	2:time	3:testsharedpoints::u_vcc.min	4:testsharedpoints::u_vcc.max	5:testsharedpoints::u_vcc.sum	6:testsharedpoints::u_vcc.avg	7:testsharedpoints::u_vcc.stddev	8:testsharedpoints::u_vcc.volume	9:testsharedpoints::u_vcc.L1norm	10:testsharedpoints::u_vcc.L2norm	11:testsharedpoints::u_vcc.maxabs
+0	0.0000000000000000e+00	3.8100000000000000e+02	7.3461290000000000e+06	2.9140279750000000e+07	3.6425349687500000e+06	2.4025554357021609e+06	8.0000000000000000e+00	3.6425349687500000e+06	4.3635230743275052e+06	7.3461290000000000e+06

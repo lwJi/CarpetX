@@ -52,9 +52,9 @@ bcrecs_of(const GHExt::PatchData::LevelData::GroupData &groupdata) {
 
 void FillPatch_Sync(task_manager &tasks2, MultiFab &mfab,
                     const Geometry &geom) {
-  mfab.FillBoundary_nowait(0, mfab.nComp(), mfab.nGrowVect(),
-                           geom.periodicity());
-  tasks2.submit_serially([&mfab]() { mfab.FillBoundary_finish(); });
+  mfab.FillBoundaryAndSync_nowait(0, mfab.nComp(), mfab.nGrowVect(),
+                                  geom.periodicity());
+  tasks2.submit_serially([&mfab]() { mfab.FillBoundaryAndSync_finish(); });
 }
 
 void FillPatch_Prolongate(
@@ -82,10 +82,9 @@ void FillPatch_Prolongate(
           : nullptr;
   MultiFab &crse_patch = *crse_patch_ptr;
 
-  // Same-level ghost exchange (only when do_sync)
   if (do_sync)
-    mfab.FillBoundary_nowait(0, mfab.nComp(), mfab.nGrowVect(),
-                             fgeom.periodicity());
+    mfab.FillBoundaryAndSync_nowait(0, mfab.nComp(), mfab.nGrowVect(),
+                                    fgeom.periodicity());
 
   mf_set_domain_bndry(crse_patch, cgeom);
 
@@ -106,9 +105,8 @@ void FillPatch_Prolongate(
     const int ncomps = mfab.nComp();
     MultiFab &crse_patch = *crse_patch_ptr;
 
-    // Finish same-level sync (only when do_sync)
     if (do_sync)
-      mfab.FillBoundary_finish();
+      mfab.FillBoundaryAndSync_finish();
 
     crse_patch.ParallelCopy_finish();
 

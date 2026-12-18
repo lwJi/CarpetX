@@ -1,0 +1,2 @@
+# 1:iteration	2:time	3:testsharedpoints::u_cvv.min	4:testsharedpoints::u_cvv.max	5:testsharedpoints::u_cvv.sum	6:testsharedpoints::u_cvv.avg	7:testsharedpoints::u_cvv.stddev	8:testsharedpoints::u_cvv.volume	9:testsharedpoints::u_cvv.L1norm	10:testsharedpoints::u_cvv.L2norm	11:testsharedpoints::u_cvv.maxabs
+0	0.0000000000000000e+00	3.8100000000000000e+02	7.3465080000000000e+06	2.7912901000000000e+07	3.4891126250000000e+06	2.3989184734070725e+06	8.0000000000000000e+00	3.4891126250000000e+06	4.2342315420850702e+06	7.3465080000000000e+06
