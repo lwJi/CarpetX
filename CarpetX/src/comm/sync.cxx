@@ -119,8 +119,10 @@ static void SyncGroupsLockstep(const window_t window,
     }
   }
 
-  task_manager tasks1;
-  task_manager tasks2;
+  task_manager exchange1;
+  task_manager exchange2;
+  task_manager prolong1;
+  task_manager prolong2;
 
   for (const gi_t gi : groups) {
     loop_serially(window, [&](auto &restrict leveldata) {
@@ -129,35 +131,34 @@ static void SyncGroupsLockstep(const window_t window,
       const tl_range sync_tls =
           timelevels_t::all_but_oldest().range(groupdata.record);
 
-      if (leveldata.level.index() == 0) {
+      for (const tl_t tl : sync_tls) {
+        exchange1.submit_serially(
+            [&exchange2, &leveldata, &scopes, gi, tl, &ext]() {
+              FillPatch_Sync(exchange2, scopes.mfab(leveldata.level, gi, tl),
+                             ext.patch(leveldata.level.patch())
+                                 .amrcore()
+                                 .Geom(leveldata.level.index()));
+            });
 
-        for (const tl_t tl : sync_tls) {
-          tasks1.submit_serially(
-              [&tasks2, &leveldata, &scopes, gi, tl, &ext]() {
-                FillPatch_Sync(tasks2, scopes.mfab(leveldata.level, gi, tl),
-                               ext.patch(leveldata.level.patch())
-                                   .amrcore()
-                                   .Geom(leveldata.level.index()));
-              });
-        }
-
-      } else {
-
-        for (const tl_t tl : sync_tls) {
+        if (leveldata.level.index() > 0) {
           error_if_parent_invalid(leveldata, gi, tl,
                                   prolongation_label.c_str());
-          tasks1.submit_serially([&tasks2, &leveldata, &scopes, gi, tl]() {
-            prolongate_from_parent(tasks2, leveldata, gi, tl,
-                                   scopes.mfab(leveldata.level, gi, tl), true);
+          prolong1.submit_serially([&prolong2, &leveldata, &scopes, gi, tl]() {
+            prolongate_from_parent(prolong2, leveldata, gi, tl,
+                                   scopes.mfab(leveldata.level, gi, tl));
           });
         }
       }
     });
   }
 
-  tasks1.run_tasks_serially();
+  exchange1.run_tasks_serially();
   synchronize();
-  tasks2.run_tasks_serially();
+  exchange2.run_tasks_serially();
+  synchronize();
+  prolong1.run_tasks_serially();
+  synchronize();
+  prolong2.run_tasks_serially();
   synchronize();
 
   scopes.close();
@@ -209,8 +210,10 @@ static void SyncGroupsSubcycling(const window_t window,
     }
   }
 
-  task_manager tasks1;
-  task_manager tasks2;
+  task_manager exchange1;
+  task_manager exchange2;
+  task_manager prolong1;
+  task_manager prolong2;
 
   for (const gi_t gi : groups) {
     loop_serially(window, [&](auto &restrict leveldata) {
@@ -219,83 +222,60 @@ static void SyncGroupsSubcycling(const window_t window,
       const tl_range sync_tls =
           timelevels_t::all_but_oldest().range(groupdata.record);
 
-      if (leveldata.level.index() == 0) {
-        for (const tl_t tl : sync_tls) {
-          require(window_t::one_level(leveldata.level),
-                  {.gi = gi,
-                   .tl = tl,
-                   .where = make_valid_int(),
-                   .event = sync_label});
-          tasks1.submit_serially(
-              [&tasks2, &leveldata, &scopes, gi, tl, &ext]() {
-                FillPatch_Sync(tasks2, scopes.mfab(leveldata.level, gi, tl),
-                               ext.patch(leveldata.level.patch())
-                                   .amrcore()
-                                   .Geom(leveldata.level.index()));
-              });
-        }
+      const bool prolongates =
+          leveldata.level.index() > 0 &&
+          !integrator_owns_coarse_fine_ghosts(leveldata, gi);
 
-      } else {
+      for (const tl_t tl : sync_tls) {
+        require(window_t::one_level(leveldata.level),
+                {.gi = gi,
+                 .tl = tl,
+                 .where = make_valid_int(),
+                 .event = sync_label});
+        exchange1.submit_serially(
+            [&exchange2, &leveldata, &scopes, gi, tl, &ext]() {
+              FillPatch_Sync(exchange2, scopes.mfab(leveldata.level, gi, tl),
+                             ext.patch(leveldata.level.patch())
+                                 .amrcore()
+                                 .Geom(leveldata.level.index()));
+            });
 
-        const auto &restrict coarseleveldata =
-            ext.level(leveldata.level.parent());
-        auto &restrict coarsegroupdata = coarseleveldata.group(gi);
-        assert(coarsegroupdata.record.numvars == groupdata.record.numvars);
+        if (prolongates) {
+          auto &restrict coarsegroupdata =
+              ext.level(leveldata.level.parent()).group(gi);
+          assert(coarsegroupdata.record.numvars == groupdata.record.numvars);
 
-        const bool integrated_subiter =
-            integrator_owns_coarse_fine_ghosts(leveldata, gi);
-
-        if (integrated_subiter) {
-          for (const tl_t tl : sync_tls) {
-            require(window_t::one_level(leveldata.level),
-                    {.gi = gi,
-                     .tl = tl,
-                     .where = make_valid_int(),
-                     .event = sync_label});
-            tasks1.submit_serially(
-                [&tasks2, &leveldata, &scopes, gi, tl, &ext]() {
-                  FillPatch_Sync(tasks2, scopes.mfab(leveldata.level, gi, tl),
-                                 ext.patch(leveldata.level.patch())
-                                     .amrcore()
-                                     .Geom(leveldata.level.index()));
-                });
-          }
-        } else {
           const substep_t substep = substep_of_parent_step(leveldata.level);
-          const bool blend =
-              !substep.aligned() && coarsegroupdata.num_timelevels() >= 2;
-          const CCTK_REAL w_new = CCTK_REAL(substep.end);
-
-          for (const tl_t tl : sync_tls) {
-            const bool do_blend = blend && tl == tl_t{0};
-            require(window_t::one_level(leveldata.level),
-                    {.gi = gi,
-                     .tl = tl,
-                     .where = make_valid_int(),
-                     .event = sync_label});
-            error_if_parent_invalid(leveldata, gi, tl,
+          const bool do_blend = !substep.aligned() &&
+                                coarsegroupdata.num_timelevels() >= 2 &&
+                                tl == tl_t{0};
+          error_if_parent_invalid(leveldata, gi, tl,
+                                  prolongation_label.c_str());
+          if (do_blend)
+            error_if_parent_invalid(leveldata, gi, tl_t{1},
                                     prolongation_label.c_str());
-            if (do_blend)
-              error_if_parent_invalid(leveldata, gi, tl_t{1},
-                                      prolongation_label.c_str());
-            const amrex::MultiFab *const cmfab_old =
-                do_blend ? &coarsegroupdata.timelevel(tl_t{1}).mfab() : nullptr;
-            const CCTK_REAL tl_w_new = do_blend ? w_new : CCTK_REAL(1);
-            tasks1.submit_serially(
-                [&tasks2, &leveldata, &scopes, gi, tl, cmfab_old, tl_w_new]() {
-                  prolongate_from_parent(tasks2, leveldata, gi, tl,
-                                         scopes.mfab(leveldata.level, gi, tl),
-                                         true, cmfab_old, tl_w_new);
-                });
-          }
+          const amrex::MultiFab *const cmfab_old =
+              do_blend ? &coarsegroupdata.timelevel(tl_t{1}).mfab() : nullptr;
+          const CCTK_REAL w_new =
+              do_blend ? CCTK_REAL(substep.end) : CCTK_REAL(1);
+          prolong1.submit_serially(
+              [&prolong2, &leveldata, &scopes, gi, tl, cmfab_old, w_new]() {
+                prolongate_from_parent(prolong2, leveldata, gi, tl,
+                                       scopes.mfab(leveldata.level, gi, tl),
+                                       cmfab_old, w_new);
+              });
         }
       }
     });
   }
 
-  tasks1.run_tasks_serially();
+  exchange1.run_tasks_serially();
   synchronize();
-  tasks2.run_tasks_serially();
+  exchange2.run_tasks_serially();
+  synchronize();
+  prolong1.run_tasks_serially();
+  synchronize();
+  prolong2.run_tasks_serially();
   synchronize();
 
   scopes.close();

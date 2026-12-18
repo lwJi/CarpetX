@@ -20,8 +20,8 @@ void FillPatch_Prolongate(
     const GHExt::PatchData::LevelData::GroupData &coarsegroupdata,
     amrex::MultiFab &mfab, const amrex::MultiFab &cmfab,
     const coarse_fine_layout_t &layout, const amrex::Geometry &fgeom,
-    const amrex::Geometry &cgeom, bool do_sync,
-    const amrex::MultiFab *cmfab_old = nullptr, CCTK_REAL w_new = 1);
+    const amrex::Geometry &cgeom, const amrex::MultiFab *cmfab_old = nullptr,
+    CCTK_REAL w_new = 1);
 
 void Prolongate_WithinRank(
     const GHExt::PatchData::LevelData::GroupData &groupdata,

@@ -62,7 +62,7 @@ void FillPatch_Prolongate(
     const GHExt::PatchData::LevelData::GroupData &groupdata,
     const GHExt::PatchData::LevelData::GroupData &coarsegroupdata,
     MultiFab &mfab, const MultiFab &cmfab, const coarse_fine_layout_t &layout,
-    const Geometry &fgeom, const Geometry &cgeom, const bool do_sync,
+    const Geometry &fgeom, const Geometry &cgeom,
     const MultiFab *const cmfab_old, const CCTK_REAL w_new) {
   assert(mfab.nGrowVect().max() > 0);
 
@@ -82,10 +82,6 @@ void FillPatch_Prolongate(
           : nullptr;
   MultiFab &crse_patch = *crse_patch_ptr;
 
-  if (do_sync)
-    mfab.FillBoundaryAndSync_nowait(0, mfab.nComp(), mfab.nGrowVect(),
-                                    fgeom.periodicity());
-
   mf_set_domain_bndry(crse_patch, cgeom);
 
   crse_patch.ParallelCopy_nowait(cmfab, 0, 0, ncomps, IntVect{0},
@@ -100,13 +96,9 @@ void FillPatch_Prolongate(
 
   tasks2.submit_serially([&groupdata, &coarsegroupdata, &mfab, &cgeom, &fgeom,
                           fine_boxes = layout.fine, owner = layout.owner,
-                          crse_patch_ptr, crse_patch_old, w_new,
-                          do_sync]() mutable {
+                          crse_patch_ptr, crse_patch_old, w_new]() mutable {
     const int ncomps = mfab.nComp();
     MultiFab &crse_patch = *crse_patch_ptr;
-
-    if (do_sync)
-      mfab.FillBoundaryAndSync_finish();
 
     crse_patch.ParallelCopy_finish();
 

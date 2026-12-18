@@ -19,7 +19,6 @@ void error_if_parent_invalid(const GHExt::PatchData::LevelData &leveldata,
 void prolongate_from_parent(task_manager &tasks2,
                             const GHExt::PatchData::LevelData &leveldata,
                             gi_t gi, tl_t tl, amrex::MultiFab &mfab,
-                            bool do_sync,
                             const amrex::MultiFab *cmfab_old = nullptr,
                             CCTK_REAL w_new = 1);
 

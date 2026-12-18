@@ -72,7 +72,6 @@ void error_if_parent_invalid(const GHExt::PatchData::LevelData &leveldata,
 void prolongate_from_parent(task_manager &tasks2,
                             const GHExt::PatchData::LevelData &leveldata,
                             const gi_t gi, const tl_t tl, amrex::MultiFab &mfab,
-                            const bool do_sync,
                             const amrex::MultiFab *const cmfab_old,
                             const CCTK_REAL w_new) {
   const GHExt &ext = driver();
@@ -93,15 +92,12 @@ void prolongate_from_parent(task_manager &tasks2,
       buffers, coarse_fine_fpinfo(mfab, interpolator_of(groupdata.record),
                                   fgeom, cgeom)));
   const std::optional<coarse_fine_layout_t> &coarse_fine = buffers.coarse_fine;
-  if (!coarse_fine) {
-    if (do_sync)
-      FillPatch_Sync(tasks2, mfab, fgeom);
+  if (!coarse_fine)
     return;
-  }
 
   FillPatch_Prolongate(tasks2, groupdata, coarsegroupdata, mfab,
                        coarsegroupdata.timelevel(tl).mfab(), *coarse_fine,
-                       fgeom, cgeom, do_sync, cmfab_old, w_new);
+                       fgeom, cgeom, cmfab_old, w_new);
 }
 
 static std::vector<gi_t> reprolongate_groups() {
@@ -177,7 +173,7 @@ static std::vector<level_run_t> ProlongateGhosts_impl(
         error_if_parent_invalid(leveldata, gi, tl, prolongation_label.c_str());
         tasks1.submit_serially([&tasks2, &leveldata, &scopes, gi, tl]() {
           prolongate_from_parent(tasks2, leveldata, gi, tl,
-                                 scopes.mfab(leveldata.level, gi, tl), false);
+                                 scopes.mfab(leveldata.level, gi, tl));
         });
       }
     });
