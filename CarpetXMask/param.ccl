@@ -1,0 +1,24 @@
+CCTK_REAL excluded_centre_x[10] "x coordinate of excluded region" STEERABLE=always
+{
+  *:* :: ""
+} 0.0
+
+CCTK_REAL excluded_centre_y[10] "y coordinate of excluded region" STEERABLE=always
+{
+  *:* :: ""
+} 0.0
+
+CCTK_REAL excluded_centre_z[10] "z coordinate of excluded region" STEERABLE=always
+{
+  *:* :: ""
+} 0.0
+
+CCTK_REAL excluded_radius[10] "radius of excluded region" STEERABLE=always
+{
+  -1.0  :: "do not exclude this region"
+  0.0:* :: ""
+} -1.0
+
+BOOLEAN exclude_exterior[10] "exclude the exterior of this radius, otherwise the interior" STEERABLE=always
+{
+} no

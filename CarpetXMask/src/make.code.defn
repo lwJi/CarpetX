@@ -1,0 +1,3 @@
+SRCS = mask.cxx
+
+SUBDIRS =
