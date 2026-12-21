@@ -19,3 +19,9 @@ SCHEDULE TestNorms_Set AT initial
   WRITES: gf000(all), gf001(all), gf010(all), gf011(all), gf100(all),
           gf101(all), gf110(all), gf111(all) 
 } "Set up test data"
+
+SCHEDULE TestNorms_CheckVolumes AT analysis
+{
+  LANG: C
+  OPTIONS: global
+} "Stop the run unless the eight centerings report one volume"

@@ -2,7 +2,13 @@
 #include <cctk_Arguments.h>
 #include <cctk_Parameters.h>
 
+#include <carpetx.hxx>
+
+#include <algorithm>
+#include <array>
 #include <iostream>
+#include <limits>
+#include <sstream>
 
 #include "loop.hxx"
 
@@ -73,6 +79,53 @@ extern "C" void TestNorms_Set(CCTK_ARGUMENTS) {
   Loop::loop_all<1, 1, 1>(cctkGH, [&](const Loop::PointDesc &p) {
     gf111(p.I) = fun(p, 1, 1, 1, order);
   });
+}
+
+extern "C" void TestNorms_CheckVolumes(CCTK_ARGUMENTS) {
+  struct centering_volume_t {
+    const char *group_name;
+    CCTK_REAL volume;
+  };
+  std::array<centering_volume_t, 8> centerings{{
+      {.group_name = "TestNorms::gf000", .volume = 0},
+      {.group_name = "TestNorms::gf001", .volume = 0},
+      {.group_name = "TestNorms::gf010", .volume = 0},
+      {.group_name = "TestNorms::gf011", .volume = 0},
+      {.group_name = "TestNorms::gf100", .volume = 0},
+      {.group_name = "TestNorms::gf101", .volume = 0},
+      {.group_name = "TestNorms::gf110", .volume = 0},
+      {.group_name = "TestNorms::gf111", .volume = 0},
+  }};
+
+  const CarpetX::vi_t only_variable{0};
+  const CarpetX::tl_t current_timelevel{0};
+  for (centering_volume_t &centering : centerings) {
+    const int group_index = CCTK_GroupIndex(centering.group_name);
+    if (group_index < 0)
+      CCTK_VERROR("There is no group %s to reduce", centering.group_name);
+    centering.volume = CarpetX::reduce(CarpetX::gi_t{group_index},
+                                       only_variable, current_timelevel)
+                           .vol;
+  }
+
+  const auto [smallest, largest] = std::minmax_element(
+      centerings.begin(), centerings.end(),
+      [](const centering_volume_t &a, const centering_volume_t &b) {
+        return a.volume < b.volume;
+      });
+  const CCTK_REAL roundoff_of_the_sums =
+      1000 * std::numeric_limits<CCTK_REAL>::epsilon();
+  const bool volumes_agree = largest->volume - smallest->volume <=
+                             roundoff_of_the_sums * largest->volume;
+  if (!volumes_agree) {
+    std::ostringstream reported;
+    reported.precision(std::numeric_limits<CCTK_REAL>::max_digits10);
+    for (const centering_volume_t &centering : centerings)
+      reported << " " << centering.group_name << "=" << centering.volume;
+    CCTK_VERROR("The eight centerings report different volumes:%s",
+                reported.str().c_str());
+  }
+  CCTK_VINFO("all eight centerings report volume %g", double(largest->volume));
 }
 
 } // namespace TestNorms
