@@ -6,6 +6,7 @@
 #include <cctk_Parameters.h>
 
 #include <AMReX_Functional.H>
+#include <AMReX_MFParallelFor.H>
 #include <AMReX_MultiFabUtil.H>
 #include <AMReX_Orientation.H>
 #include <AMReX_ParReduce.H>
@@ -109,7 +110,8 @@ counted_octants(const vect<int, dim> &ipos, const vect<int, dim> &indextype,
 
 amrex::iMultiFab cells_counted_on_level(
     const GHExt::PatchData::LevelData &leveldata,
-    const GHExt::PatchData::LevelData *const finer_leveldata) {
+    const GHExt::PatchData::LevelData *const finer_leveldata,
+    const amrex::MultiFab *const excluded_mfab) {
   const amrex::BoxArray &cells = leveldata.fab->boxArray();
   const amrex::DistributionMapping &dm = leveldata.fab->DistributionMap();
   const amrex::IntVect one_ghost(1);
@@ -127,6 +129,21 @@ amrex::iMultiFab cells_counted_on_level(
     counted_cells.setVal(counted);
   }
   counted_cells.setBndry(not_counted);
+
+  if (excluded_mfab) {
+    assert(excluded_mfab->nComp() == 1);
+    assert(excluded_mfab->boxArray() == cells);
+    const amrex::MultiArray4<const CCTK_REAL> excluded_ma =
+        excluded_mfab->const_arrays();
+    const amrex::MultiArray4<int> counted_ma = counted_cells.arrays();
+    amrex::ParallelFor(counted_cells,
+                       [=] CCTK_DEVICE(const int b, const int i, const int j,
+                                       const int k) noexcept {
+                         if (excluded_ma[b](i, j, k) != 0)
+                           counted_ma[b](i, j, k) = not_counted;
+                       });
+    amrex::Gpu::streamSynchronize();
+  }
   return counted_cells;
 }
 
@@ -173,6 +190,14 @@ reduction<CCTK_REAL, dim> reduce(const gi_t gi, const vi_t vi, const tl_t tl) {
 
   assert(driver().record(gi).kind == group_kind::grid_function);
 
+  std::optional<gi_t> excluded_gi;
+  if (CCTK_IsThornActive("CarpetXMask")) {
+    excluded_gi = gi_t{CCTK_GroupIndex("CarpetXMask::excluded")};
+    assert(excluded_gi->index() >= 0);
+  }
+  const vi_t excluded_vi{0};
+  const tl_t excluded_tl{0};
+
   reduction<CCTK_REAL, dim> red;
   for (auto &restrict patchdata : driver().patches()) {
     for (auto &restrict leveldata : patchdata.levels()) {
@@ -184,6 +209,18 @@ reduction<CCTK_REAL, dim> reduce(const gi_t gi, const vi_t vi, const tl_t tl) {
                                                   .vi = vi,
                                                   .where = make_valid_int(),
                                                   .event = "Before reduction"});
+
+      const amrex::MultiFab *excluded_mfab = nullptr;
+      if (excluded_gi) {
+        require(window_t::one_level(leveldata.level),
+                {.gi = *excluded_gi,
+                 .tl = excluded_tl,
+                 .vi = excluded_vi,
+                 .where = make_valid_int(),
+                 .event = "Before reduction"});
+        excluded_mfab =
+            &leveldata.group(*excluded_gi).timelevel(excluded_tl).mfab();
+      }
 
       const vect<int, dim> indextype = groupdata.grid_function.indextype;
 
@@ -197,7 +234,8 @@ reduction<CCTK_REAL, dim> reduce(const gi_t gi, const vi_t vi, const tl_t tl) {
 
       const std::optional<level_t> finer_level = leveldata.level.child();
       const amrex::iMultiFab counted_cells = cells_counted_on_level(
-          leveldata, finer_level ? &patchdata.level(*finer_level) : nullptr);
+          leveldata, finer_level ? &patchdata.level(*finer_level) : nullptr,
+          excluded_mfab);
 
 #ifndef AMREX_USE_GPU
       // CPU
