@@ -38,8 +38,9 @@ extern "C" void TestNorms_SetError(CCTK_ARGUMENTS) {
   DECLARE_CCTK_PARAMETERS;
 
   Loop::loop_int<1, 1, 1>(cctkGH, [&](const Loop::PointDesc &p) {
+    const bool is_in_notch = refined_region_has_notch && p.x > 0 && p.y > 0;
     if (fabs(p.x) <= refined_radius && fabs(p.y) <= refined_radius &&
-        fabs(p.z) <= refined_radius) {
+        fabs(p.z) <= refined_radius && !is_in_notch) {
       regrid_error(p.I) = 1;
     } else {
       regrid_error(p.I) = 0;

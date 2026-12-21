@@ -3,3 +3,6 @@ CCTK_REAL refined_radius "size of the refined region at the center"
   (0:* :: "any positive size"
 } 0.25
 
+BOOLEAN refined_region_has_notch "Leave the quadrant x > 0, y > 0 of the refined cube unrefined, which gives the refined region a re-entrant edge"
+{
+} no
