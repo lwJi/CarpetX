@@ -89,100 +89,62 @@ MPI_Op reduction_mpi_op() {
 
 namespace {
 
-// Number of active octants (out of 8) surrounding a grid point, i.e. eight
-// times the volume weight with which the point enters a reduction.
-//
-// For vertex-centred directions, points on the boundary of the valid region
-// and points at refinement boundaries are counted with a reduced weight.
-// `masked` reports whether a point is covered by a finer level.
-//
-// This is shared between the CPU and the GPU code path so that both compute
-// the same weights.
-template <typename Mask>
+template <typename Counted>
 CCTK_DEVICE CCTK_HOST CCTK_ATTRIBUTE_ALWAYS_INLINE inline int
-active_octants(const vect<int, dim> &ipos, const vect<int, dim> &indextype,
-               const vect<int, dim> &imin, const vect<int, dim> &imax,
-               const Mask &masked) {
-  constexpr vect<vect<int, dim>, dim> di = {vect<int, dim>::unit(0),
-                                            vect<int, dim>::unit(1),
-                                            vect<int, dim>::unit(2)};
-  constexpr vect<vect<vect<int, dim>, dim>, 2> dirs = {-di, +di};
-
-  // The octants adjacent to each of the six faces
-  constexpr unsigned char faces[2][dim] = {
-      {0b01010101, 0b00110011, 0b00001111},
-      {0b10101010, 0b11001100, 0b11110000}};
-
-  const vect<vect<int, dim>, 2> ibnd = {imin, imax - 1};
-
-  // For vertex-centred grids, ensure that points at the outer boundary are
-  // counted with a weight of 1/2
-  unsigned char outer_active = 0b11111111;
-  for (int f = 0; f < 2; ++f)
-    for (int d = 0; d < dim; ++d)
-      if (indextype[d] == 0 && ipos[d] == ibnd[f][d])
-        outer_active &= ~faces[f][d];
-
-  // For vertex-centred grids, ensure that points at refinement boundaries are
-  // counted with a weight of 1/2
-  unsigned char inner_active;
-  if (!masked(ipos)) {
-    inner_active = 0b11111111;
-  } else {
-    inner_active = 0b00000000;
-    for (int f = 0; f < 2; ++f)
-      for (int d = 0; d < dim; ++d)
-        if (indextype[d] == 0 &&
-            !(ipos[d] != ibnd[f][d] && masked(ipos + dirs[f][d])))
-          inner_active |= faces[f][d];
-  }
-
-  assert((~outer_active & ~inner_active & 0b11111111) == 0);
-
-  const unsigned char active = outer_active & inner_active;
+counted_octants(const vect<int, dim> &ipos, const vect<int, dim> &indextype,
+                const Counted &cell_is_counted) {
   int count = 0;
-  for (int b = 0; b < 8; ++b)
-    count += (active >> b) & 1;
+  for (int b = 0; b < 8; ++b) {
+    vect<int, dim> cell_of_octant = ipos;
+    for (int d = 0; d < dim; ++d) {
+      const bool octant_is_on_upper_side = (b >> d) & 1;
+      if (indextype[d] == 0 && !octant_is_on_upper_side)
+        cell_of_octant[d] -= 1;
+    }
+    if (cell_is_counted(cell_of_octant))
+      ++count;
+  }
   return count;
 }
 
-// Like `active_octants`, but for a grid function array on the GPU, where the
-// bounds of the valid region are not available directly: the array covers the
-// fab box, which is the valid box grown by `ng`.
-//
-// We access the bounds via `lbound`/`ubound` instead of `Array4::begin`/`end`
-// because AMReX 26.02 removes those members. `ubound` is inclusive.
-template <typename T, typename Mask>
-CCTK_DEVICE CCTK_HOST CCTK_ATTRIBUTE_ALWAYS_INLINE inline int
-active_octants_in_fab(const amrex::Array4<const T> &restrict vars,
-                      const vect<int, dim> &ipos,
-                      const vect<int, dim> &indextype, const vect<int, dim> &ng,
-                      const Mask &masked) {
-  const amrex::Dim3 lo = amrex::lbound(vars);
-  const amrex::Dim3 hi = amrex::ubound(vars);
-  const vect<int, dim> imin{lo.x + ng[0], lo.y + ng[1], lo.z + ng[2]};
-  const vect<int, dim> imax{hi.x + 1 - ng[0], hi.y + 1 - ng[1],
-                            hi.z + 1 - ng[2]};
-  return active_octants(ipos, indextype, imin, imax, masked);
+amrex::iMultiFab cells_counted_on_level(
+    const GHExt::PatchData::LevelData &leveldata,
+    const GHExt::PatchData::LevelData *const finer_leveldata) {
+  const amrex::BoxArray &cells = leveldata.fab->boxArray();
+  const amrex::DistributionMapping &dm = leveldata.fab->DistributionMap();
+  const amrex::IntVect one_ghost(1);
+  const int counted = 1;
+  const int not_counted = 0;
+
+  amrex::iMultiFab counted_cells;
+  if (finer_leveldata) {
+    const amrex::IntVect reffact{2, 2, 2};
+    counted_cells = amrex::makeFineMask(
+        cells, dm, one_ghost, finer_leveldata->fab->boxArray(), reffact,
+        amrex::Periodicity::NonPeriodic(), counted, not_counted);
+  } else {
+    counted_cells.define(cells, dm, 1, one_ghost);
+    counted_cells.setVal(counted);
+  }
+  counted_cells.setBndry(not_counted);
+  return counted_cells;
 }
 
 template <typename T>
 reduction<T, dim>
 reduce_array(const amrex::Array4<const T> &restrict vars, const int n,
              const vect<int, dim> &tmin, const vect<int, dim> &tmax,
-             const vect<int, dim> &indextype, const vect<int, dim> &imin,
-             const vect<int, dim> &imax,
-             const amrex::Array4<const int> *restrict const finemask,
+             const vect<int, dim> &indextype,
+             const amrex::Array4<const int> &restrict counted_cells,
              const vect<T, dim> &x0, const vect<T, dim> &dx) {
-  const auto masked = [&](const vect<int, dim> &ipos) {
-    return finemask && (*finemask)(ipos[0], ipos[1], ipos[2]);
+  const auto cell_is_counted = [&](const vect<int, dim> &cell) {
+    return counted_cells(cell[0], cell[1], cell[2]) != 0;
   };
 
   const CCTK_REAL dV = prod(dx);
 
   // Use per-loop reduction objects to reduce round-off error
   reduction<T, dim> redk;
-  // TODO: use loop.hxx code to loop over grid
   for (int k = tmin[2]; k < tmax[2]; ++k) {
     reduction<T, dim> redj;
     for (int j = tmin[1]; j < tmax[1]; ++j) {
@@ -190,7 +152,7 @@ reduce_array(const amrex::Array4<const T> &restrict vars, const int n,
       for (int i = tmin[0]; i < tmax[0]; ++i) {
         const vect<int, dim> ipos = {i, j, k};
 
-        const int nactive = active_octants(ipos, indextype, imin, imax, masked);
+        const int nactive = counted_octants(ipos, indextype, cell_is_counted);
         if (nactive > 0) {
           const T W = nactive / T(8);
 
@@ -216,7 +178,6 @@ reduction<CCTK_REAL, dim> reduce(const gi_t gi, const vi_t vi, const tl_t tl) {
     for (auto &restrict leveldata : patchdata.levels()) {
       const auto &restrict groupdata = leveldata.group(gi);
       const amrex::MultiFab &mfab = groupdata.timelevel(tl).mfab();
-      std::unique_ptr<amrex::iMultiFab> finemask_imfab;
 
       warn(window_t::one_level(leveldata.level), {.gi = gi,
                                                   .tl = tl,
@@ -234,17 +195,9 @@ reduction<CCTK_REAL, dim> reduce(const gi_t gi, const vi_t vi, const tl_t tl) {
       const vect<CCTK_REAL, dim> x0v = {x01[0], x01[1], x01[2]};
       const auto x0 = x0v + indextype * dx / 2;
 
-      if (const std::optional<level_t> fine = leveldata.level.child()) {
-        const auto &restrict fine_leveldata = patchdata.level(*fine);
-        const auto &restrict fine_groupdata = fine_leveldata.group(gi);
-        const amrex::MultiFab &fine_mfab = fine_groupdata.timelevel(tl).mfab();
-
-        const amrex::IntVect reffact{2, 2, 2};
-
-        finemask_imfab = std::make_unique<amrex::iMultiFab>(makeFineMask(
-            mfab, fine_mfab.boxArray(), reffact, geom.periodicity(),
-            /*coarse value*/ 0, /* fine value */ 1));
-      }
+      const std::optional<level_t> finer_level = leveldata.level.child();
+      const amrex::iMultiFab counted_cells = cells_counted_on_level(
+          leveldata, finer_level ? &patchdata.level(*finer_level) : nullptr);
 
 #ifndef AMREX_USE_GPU
       // CPU
@@ -264,30 +217,12 @@ reduction<CCTK_REAL, dim> reduce(const gi_t gi, const vi_t vi, const tl_t tl) {
                                     bx.smallEnd(2)};
           const vect<int, dim> tmax{bx.bigEnd(0) + 1, bx.bigEnd(1) + 1,
                                     bx.bigEnd(2) + 1};
-          const amrex::Box &vbx =
-              mfi.validbox(); // interior region (without ghosts)
-          const vect<int, dim> imin{vbx.smallEnd(0), vbx.smallEnd(1),
-                                    vbx.smallEnd(2)};
-          const vect<int, dim> imax{vbx.bigEnd(0) + 1, vbx.bigEnd(1) + 1,
-                                    vbx.bigEnd(2) + 1};
-
           const amrex::Array4<const CCTK_REAL> &vars = mfab.array(mfi);
+          const amrex::Array4<const int> counted =
+              counted_cells.const_array(mfi);
 
-          std::unique_ptr<amrex::Array4<const int> > finemask;
-          if (finemask_imfab) {
-            finemask = std::make_unique<amrex::Array4<const int> >(
-                finemask_imfab->array(mfi));
-            // Ensure the mask has the correct size
-            assert(amrex::lbound(*finemask).x == amrex::lbound(vars).x);
-            assert(amrex::lbound(*finemask).y == amrex::lbound(vars).y);
-            assert(amrex::lbound(*finemask).z == amrex::lbound(vars).z);
-            assert(amrex::ubound(*finemask).x == amrex::ubound(vars).x);
-            assert(amrex::ubound(*finemask).y == amrex::ubound(vars).y);
-            assert(amrex::ubound(*finemask).z == amrex::ubound(vars).z);
-          }
-
-          red += reduce_array(vars, vi.index(), tmin, tmax, indextype, imin,
-                              imax, finemask.get(), x0, dx);
+          red += reduce_array(vars, vi.index(), tmin, tmax, indextype, counted,
+                              x0, dx);
         }
 #ifdef __NVCOMPILER
 #pragma omp critical(CarpetX_reduce)
@@ -304,26 +239,14 @@ reduction<CCTK_REAL, dim> reduce(const gi_t gi, const vi_t vi, const tl_t tl) {
 
       using tuple_type = reduction<CCTK_REAL, dim>::tuple_type;
 
-      const amrex::IntVect nghosts = mfab.nGrowVect();
-#ifdef CCTK_DEBUG
-      // We derive the valid box from the fab box below, which requires that
-      // every fab is grown uniformly
-      for (amrex::MFIter mfi(mfab); mfi.isValid(); ++mfi)
-        assert(mfi.fabbox() == amrex::grow(mfi.validbox(), nghosts));
-#endif
-      const vect<int, dim> ng{nghosts[0], nghosts[1], nghosts[2]};
-
       const amrex::MultiArray4<const CCTK_REAL> data_ma = mfab.const_arrays();
-      const bool have_mask = bool(finemask_imfab);
-      const amrex::MultiArray4<const int> mask_ma =
-          have_mask ? finemask_imfab->const_arrays()
-                    : amrex::MultiArray4<const int>();
+      const amrex::MultiArray4<const int> counted_ma =
+          counted_cells.const_arrays();
 
       const CCTK_REAL dV = prod(dx);
       const int vi1 = vi.index();
       const vect<int, dim> indextype1 = indextype;
 
-      // First pass: the sums and the extrema
       reduction<CCTK_REAL, dim> level_red = amrex::ParReduce(
           amrex::TypeList<
               amrex::ReduceOpMin, amrex::ReduceOpMax, amrex::ReduceOpSum,
@@ -338,13 +261,13 @@ reduction<CCTK_REAL, dim> reduce(const gi_t gi, const vi_t vi, const tl_t tl) {
           [=] CCTK_DEVICE(const int b, const int i, const int j,
                           const int k) noexcept -> tuple_type {
             const amrex::Array4<const CCTK_REAL> &restrict vars = data_ma[b];
-            const auto masked = [=](const vect<int, dim> &ipos) {
-              return have_mask && mask_ma[b](ipos[0], ipos[1], ipos[2]);
+            const auto cell_is_counted = [=](const vect<int, dim> &cell) {
+              return counted_ma[b](cell[0], cell[1], cell[2]) != 0;
             };
 
             const vect<int, dim> ipos{i, j, k};
             const int nactive =
-                active_octants_in_fab(vars, ipos, indextype1, ng, masked);
+                counted_octants(ipos, indextype1, cell_is_counted);
             if (nactive == 0)
               return tuple_type(reduction<CCTK_REAL, dim>());
             const CCTK_REAL W = nactive / CCTK_REAL(8);
@@ -354,18 +277,6 @@ reduction<CCTK_REAL, dim> reduce(const gi_t gi, const vi_t vi, const tl_t tl) {
                 reduction<CCTK_REAL, dim>(x, W * dV, vars(i, j, k, vi1)));
           });
 
-      // Second pass: the locations of the extrema. AMReX's reduction
-      // operators cannot express argmin/argmax, so we reduce the smallest
-      // linear index among the points attaining the extremum, and convert
-      // that index back to a position below.
-      //
-      // The extrema are those of this patch and level; `reduction::operator+`
-      // keeps the locations belonging to the smaller minimum resp. the larger
-      // maximum when the levels, patches, and MPI processes are combined.
-      //
-      // Points attaining the extremum are not unique. Which one is found is
-      // unspecified, as it is for the CPU code path, where the order in which
-      // the OpenMP threads combine their results is unspecified as well.
       if (level_red.vol > 0) {
         // The index space holding all valid points of this level
         const amrex::Box lvlbox = mfab.boxArray().minimalBox();
@@ -387,13 +298,13 @@ reduction<CCTK_REAL, dim> reduce(const gi_t gi, const vi_t vi, const tl_t tl) {
                             const int k) noexcept
                 -> amrex::GpuTuple<amrex::Long, amrex::Long> {
               const amrex::Array4<const CCTK_REAL> &restrict vars = data_ma[b];
-              const auto masked = [=](const vect<int, dim> &ipos) {
-                return have_mask && mask_ma[b](ipos[0], ipos[1], ipos[2]);
+              const auto cell_is_counted = [=](const vect<int, dim> &cell) {
+                return counted_ma[b](cell[0], cell[1], cell[2]) != 0;
               };
 
               const vect<int, dim> ipos{i, j, k};
               const int nactive =
-                  active_octants_in_fab(vars, ipos, indextype1, ng, masked);
+                  counted_octants(ipos, indextype1, cell_is_counted);
               if (nactive == 0)
                 return {noindex, noindex};
 
