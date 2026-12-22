@@ -2,9 +2,12 @@ from __future__ import annotations
 
 import os
 import re
+import shutil
 import subprocess
+import tempfile
 from concurrent.futures import ThreadPoolExecutor
 from enum import Enum
+from functools import cache
 from pathlib import PurePosixPath
 from typing import Callable, Iterable, Optional, TypeVar
 
@@ -14,7 +17,10 @@ CXX_SUFFIXES = {".c", ".cc", ".cpp", ".cxx", ".h", ".hh", ".hpp", ".hxx"}
 FORTRAN_SUFFIXES = {".f90", ".F90", ".f95", ".F95", ".f03", ".F03", ".f08", ".F08"}
 PAR_NAME = re.compile(r"\.par(?:-\w+)?$")
 BASE_REFS = ("origin/dev", "dev")
-EMPTY_TREE = "4b825dc642cb6eb9a060e54bf8d69288fbee4904"
+EMPTY_TREE = ""
+
+Changes = list[tuple[str, str, str]]
+Origins = dict[str, Optional[str]]
 
 T = TypeVar("T")
 R = TypeVar("R")
@@ -151,9 +157,12 @@ class GitError(RuntimeError):
     pass
 
 
-def git(root: str, *args: str, check: bool = True, input: Optional[bytes] = None) -> bytes:
+def git(root: str, *args: str, check: bool = True, input: Optional[bytes] = None, **env: str) -> bytes:
     stdin = subprocess.DEVNULL if input is None else None
-    proc = subprocess.run(["git", "-C", root, *args], stdin=stdin, input=input, capture_output=True)
+    proc = subprocess.run(
+        ["git", "-C", root, *args], stdin=stdin, input=input, capture_output=True,
+        env=dict(os.environ, **env) if env else None,
+    )
     if check and proc.returncode != 0:
         why = decode(proc.stderr).strip().split("\n")[0]
         raise GitError(f"git {' '.join(args[:2])} exited with status {proc.returncode}: {why}")
@@ -198,11 +207,29 @@ def merged_tips(root: str, base: str) -> list[str]:
     return [parent for line in out.splitlines() for parent in line.split()[2:]]
 
 
-def untracked(root: str) -> list[str]:
-    return split_z(git(root, "ls-files", "-z", "--others", "--exclude-standard"))
+def changes_from(root: str, revs: list[str]) -> list[Origins]:
+    with tempfile.TemporaryDirectory() as scratch:
+        index = os.path.join(scratch, "index")
+        real = os.path.join(root, decode(git(root, "rev-parse", "--git-path", "index")).removesuffix("\n"))
+        if os.path.isfile(real):
+            shutil.copy2(real, index)
+        git(
+            root, "-c", "core.splitIndex=false", "add", "-N", "--", ".",
+            GIT_INDEX_FILE=index, GIT_OBJECT_DIRECTORY=scratch,
+        )
+
+        @cache
+        def diff(rev: str) -> Changes:
+            if rev == EMPTY_TREE:
+                rev = decode(git(root, "hash-object", "-t", "tree", "--stdin", input=b"")).strip()
+            raw = git(root, "diff", "-z", "--name-status", "-M", "--no-ext-diff", rev, GIT_INDEX_FILE=index)
+            return name_status(split_z(raw))
+
+        head = resolve(root, "HEAD")
+        return [file_origins(root, rev, head, diff) for rev in revs]
 
 
-def name_status(fields: list[str]) -> list[tuple[str, str, str]]:
+def name_status(fields: list[str]) -> Changes:
     found = []
     i = 0
     while i < len(fields):
@@ -216,8 +243,8 @@ def name_status(fields: list[str]) -> list[tuple[str, str, str]]:
     return found
 
 
-def follow(trail: dict[str, Optional[str]], changes: list[tuple[str, str, str]]) -> dict[str, Optional[str]]:
-    born: dict[str, Optional[str]] = {}
+def follow(trail: Origins, changes: Changes) -> Origins:
+    born: Origins = {}
     gone = set()
     for status, old, new in changes:
         if status in ("R", "C"):
@@ -241,10 +268,10 @@ def first_parent_steps(root: str, start: str) -> Optional[list[tuple[str, str]]]
     return [(path[k][0], start)] + [(ids[0], ids[1]) for ids in path[k + 1 :]]
 
 
-STEP_CHANGES: dict[tuple[str, str], list[tuple[str, str, str]]] = {}
+STEP_CHANGES: dict[tuple[str, str], Changes] = {}
 
 
-def step_changes(root: str, steps: list[tuple[str, str]]) -> list[list[tuple[str, str, str]]]:
+def step_changes(root: str, steps: list[tuple[str, str]]) -> list[Changes]:
     missing = [step for step in steps if step not in STEP_CHANGES]
     if missing:
         pairs = "".join(f"{commit} {parent}\n" for commit, parent in missing).encode()
@@ -264,35 +291,24 @@ def step_changes(root: str, steps: list[tuple[str, str]]) -> list[list[tuple[str
     return [STEP_CHANGES[step] for step in steps]
 
 
-def renames_since(root: str, rev: str) -> Optional[dict[str, Optional[str]]]:
-    start = resolve(root, rev)
-    head = resolve(root, "HEAD")
-    if start is None or head is None:
-        return None
-    steps = [] if start == head else first_parent_steps(root, start)
-    if steps is None:
-        return None
-    trail: dict[str, Optional[str]] = {}
-    for changes in step_changes(root, steps):
-        trail = follow(trail, changes)
-    worktree = split_z(git(root, "diff", "-z", "--name-status", "-M", "--no-ext-diff", "HEAD"))
-    return follow(trail, name_status(worktree))
-
-
-def changes_since(root: str, rev: str) -> dict[str, Optional[str]]:
-    fields = split_z(git(root, "diff", "-z", "--name-status", "-M", "--no-ext-diff", rev))
-    found: dict[str, Optional[str]] = {}
-    for status, old, new in name_status(fields):
+def file_origins(root: str, rev: str, head: Optional[str], diff: Callable[[str], Changes]) -> Origins:
+    found: Origins = {}
+    for status, old, new in diff(rev):
         if status != "D":
             found[new] = None if status == "A" else old
-    trail = renames_since(root, rev)
-    if trail is not None:
-        for name in found:
-            back = trail.get(name, name)
-            if back is not None:
-                found[name] = back
-    for name in untracked(root):
-        found.setdefault(name, None)
+    if head is None or rev == EMPTY_TREE or rev == head:
+        return found
+    steps = first_parent_steps(root, rev)
+    if steps is None:
+        return found
+    trail: Origins = {}
+    for changes in step_changes(root, steps):
+        trail = follow(trail, changes)
+    trail = follow(trail, diff(head))
+    for name in found:
+        back = trail.get(name, name)
+        if back is not None:
+            found[name] = back
     return found
 
 

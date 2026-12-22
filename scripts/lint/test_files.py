@@ -10,7 +10,7 @@ import files
 from files import (
     EMPTY_TREE,
     Lang,
-    changes_since,
+    changes_from,
     common_ancestor,
     covered,
     lang_of,
@@ -19,13 +19,13 @@ from files import (
     merged_tips,
     show,
     thorns_in,
-    untracked,
 )
 
 ISOLATED_GIT = {"GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1"}
 LONG = "".join(f"line {n}\n" for n in range(40))
 SHORT = LONG[: len("line 0\nline 1\nline 2\n")]
 OTHER = "".join(f"other {n}\n" for n in range(40))
+PAST = 1_000_000_000
 
 
 def write_files(root, contents):
@@ -42,6 +42,15 @@ def git(root, *args):
         ["git", "-C", root, "-c", "user.name=Test", "-c", "user.email=test@example.org", *args],
         check=True, capture_output=True, text=True, env=env,
     ).stdout
+
+
+def changes_since(root, rev):
+    [changes] = changes_from(root, [rev])
+    return changes
+
+
+def untracked(root):
+    return git(root, "ls-files", "--others", "--exclude-standard").splitlines()
 
 
 class LangOf(unittest.TestCase):
@@ -180,6 +189,80 @@ class Git(unittest.TestCase):
         self.assertEqual(show(self.root, base, "T/c.ccl"), "c\n" * 20)
         self.assertEqual(show(self.root, base, "T/nope.ccl"), "")
         self.assertEqual(show(self.root, base, None), "")
+
+    def test_changes_since_follows_a_move_to_an_untracked_path_and_leaves_the_index_alone(self):
+        base = self.commit({"T/c.ccl": "c\n" * 20, "T/d.ccl": "d\n"})
+        os.rename(os.path.join(self.root, "T/c.ccl"), os.path.join(self.root, "T/moved.ccl"))
+        write_files(self.root, {"T/moved.ccl": "c\n" * 20 + "more\n", ":note": "n\n"})
+        index = os.path.join(self.root, ".git", "index")
+        with open(index, "rb") as f:
+            before = f.read()
+        self.assertEqual(changes_since(self.root, base), {"T/moved.ccl": "T/c.ccl", ":note": None})
+        with open(index, "rb") as f:
+            self.assertEqual(f.read(), before)
+        self.assertEqual(untracked(self.root), [":note", "T/moved.ccl"])
+
+    def test_changes_since_writes_no_object_for_an_untracked_file(self):
+        base = self.commit({"T/a.ccl": "a\n"})
+        write_files(self.root, {"T/new.ccl": "n\n"})
+        objects = os.path.join(self.root, ".git", "objects")
+        before = sorted(os.path.join(top, name) for top, _, names in os.walk(objects) for name in names)
+        self.assertEqual(changes_since(self.root, base), {"T/new.ccl": None})
+        after = sorted(os.path.join(top, name) for top, _, names in os.walk(objects) for name in names)
+        self.assertEqual(after, before)
+
+    def test_sha256_before_the_first_commit_and_after_a_move(self):
+        self.root = os.path.join(self.root, "sha256")
+        os.mkdir(self.root)
+        git(self.root, "init", "-q", "-b", "dev", "--object-format=sha256")
+        write_files(self.root, {"T/a.ccl": LONG})
+        self.assertEqual(changes_since(self.root, merge_base(self.root)), {"T/a.ccl": None})
+        base = self.commit({})
+        os.rename(os.path.join(self.root, "T/a.ccl"), os.path.join(self.root, "T/b.ccl"))
+        write_files(self.root, {"T/b.ccl": LONG + "extra\n"})
+        self.assertEqual(changes_since(self.root, base), {"T/b.ccl": "T/a.ccl"})
+
+    def test_no_new_shared_index_in_the_repository(self):
+        git(self.root, "config", "core.splitIndex", "true")
+        git(self.root, "config", "splitIndex.maxPercentChange", "0")
+        base = self.commit({"T/a.ccl": LONG})
+        write_files(self.root, {"T/new.ccl": "n\n"})
+        gitdir = os.path.join(self.root, ".git")
+        before = set(os.listdir(gitdir))
+        self.assertEqual(changes_since(self.root, base), {"T/new.ccl": None})
+        self.assertEqual(set(os.listdir(gitdir)), before)
+
+    def test_all_revisions_share_one_index_and_one_diff_against_head(self):
+        base = self.commit({"T/a.ccl": LONG})
+        middle = self.commit({"T/b.ccl": "b\n"})
+        head = self.commit({"T/c.ccl": "c\n"})
+        os.rename(os.path.join(self.root, "T/a.ccl"), os.path.join(self.root, "T/moved.ccl"))
+        with mock.patch("files.git", wraps=files.git) as calls:
+            before, after = changes_from(self.root, [base, middle])
+        self.assertEqual(before, {"T/moved.ccl": "T/a.ccl", "T/b.ccl": None, "T/c.ccl": None})
+        self.assertEqual(after, {"T/moved.ccl": "T/a.ccl", "T/c.ccl": None})
+        adds = [call for call in calls.call_args_list if "add" in call.args]
+        diffs = [call for call in calls.call_args_list if "diff" in call.args]
+        self.assertEqual(len(adds), 1)
+        self.assertCountEqual([call.args[-1] for call in diffs], [base, middle, head])
+        index = adds[0].kwargs["GIT_INDEX_FILE"]
+        self.assertTrue(all(call.kwargs["GIT_INDEX_FILE"] == index for call in diffs))
+        self.assertFalse(os.path.exists(index))
+
+    def test_changes_since_sees_untracked_files_before_anything_is_in_the_index(self):
+        write_files(self.root, {"T/a.ccl": "a\n"})
+        self.assertEqual(changes_since(self.root, EMPTY_TREE), {"T/a.ccl": None})
+
+    def test_changes_since_sees_an_edit_as_old_as_the_index_that_kept_the_files_size(self):
+        git(self.root, "config", "core.trustctime", "false")
+        path = os.path.join(self.root, "T/a.ccl")
+        write_files(self.root, {"T/a.ccl": "a\n"})
+        os.utime(path, (PAST, PAST))
+        base = self.commit({})
+        write_files(self.root, {"T/a.ccl": "b\n", "T/new.ccl": "n\n"})
+        os.utime(path, (PAST, PAST))
+        os.utime(os.path.join(self.root, ".git", "index"), (PAST, PAST))
+        self.assertEqual(changes_since(self.root, base), {"T/a.ccl": "T/a.ccl", "T/new.ccl": None})
 
     def test_merged_tips_are_the_other_parents_of_each_first_parent_merge(self):
         self.assertEqual(merged_tips(self.root, EMPTY_TREE), [])

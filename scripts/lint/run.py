@@ -7,7 +7,7 @@ from checks import Check
 from files import (
     PROJECT,
     Lang,
-    changes_since,
+    changes_from,
     covered,
     is_regular,
     list_covered,
@@ -80,7 +80,7 @@ def judged(
 
 def check_since(root: str, base: str, checks: Sequence[Check]) -> Found:
     revs = starts(root, base)
-    renames = [changes_since(root, rev) for rev in revs]
+    renames = changes_from(root, revs)
     names = sorted(set(renames[0]).intersection(*renames[1:]))
     items = [(name, lang) for name in names for lang in [covered(name, root)] if lang is not None]
 
@@ -102,8 +102,9 @@ def check_edit(root: str, name: str, before: str, after: str, lang: Lang, checks
     def befores() -> Iterator[tuple[str, str]]:
         yield name, before
         try:
-            olds = [(rev, changes_since(root, rev).get(name, name)) for rev in starts(root, merge_base(root))]
-            starting = [(old or name, show(root, rev, old)) for rev, old in olds]
+            revs = starts(root, merge_base(root))
+            olds = [changes.get(name, name) for changes in changes_from(root, revs)]
+            starting = [(old or name, show(root, rev, old)) for rev, old in zip(revs, olds)]
         except Exception:
             return
         yield from starting
