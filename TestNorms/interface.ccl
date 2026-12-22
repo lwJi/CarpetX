@@ -1,6 +1,7 @@
 implements: TestNorms
 inherits: Driver, CarpetXRegrid
 
+uses include header: carpetx.hxx
 uses include header: loop.hxx
 
 private:

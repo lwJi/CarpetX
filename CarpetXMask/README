@@ -1,0 +1,42 @@
+Cactus Code Thorn CarpetXMask
+Author(s)    : Liwei Ji <jiliwei.phys@gmail.com>
+Maintainer(s): Liwei Ji <jiliwei.phys@gmail.com>
+Licence      : LGPL
+--------------------------------------------------------------------------
+
+1. Purpose
+
+Leave regions of the domain out of CarpetX's reductions, as the Carpet
+thorn CarpetMask does for Carpet's.
+
+The thorn holds one cell-centred grid function, CarpetXMask::excluded,
+which is nonzero where a cell is left out. While the thorn is active,
+CarpetX::reduce reads it: a grid point loses the octants that lie in
+excluded cells, so every centering reports the same volume, the domain
+minus the excluded cells. This applies to every reduction: the norm files,
+whose volume column shrinks by what was removed, and any thorn that calls
+CarpetX::reduce. A run that does not activate the thorn is unchanged.
+
+2. Spheres
+
+Up to ten spheres are set by parameters, with the names and defaults of
+CarpetMask. A slot is on when its radius is not negative. A cell is
+excluded when its centre is inside the sphere, or outside it if
+exclude_exterior is set for the slot:
+
+  CarpetXMask::excluded_centre_x[0] = +3.0
+  CarpetXMask::excluded_radius[0]   =  0.5
+
+  CarpetXMask::excluded_radius[1]   = 100.0
+  CarpetXMask::exclude_exterior[1]  = yes
+
+A sphere is tested in each patch's own coordinates.
+
+3. Other regions
+
+The mask is rebuilt in the schedule group CarpetXMask_SetupMask, which
+runs at basegrid, at poststep and after recovery. CarpetXMask_Reset sets
+the mask to zero. A thorn that knows another kind of region inherits
+CarpetXMask and schedules a routine in that group after CarpetXMask_Reset
+that reads and writes CarpetXMask::excluded in the interior and sets it to
+one in the cells it leaves out.

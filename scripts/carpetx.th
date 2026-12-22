@@ -215,6 +215,7 @@ CarpetX/Algo
 CarpetX/Arith
 CarpetX/BoxInBox
 CarpetX/CarpetX
+CarpetX/CarpetXMask
 CarpetX/CarpetXRegrid
 CarpetX/CoordinatesX
 CarpetX/Derivs
