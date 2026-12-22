@@ -1,0 +1,46 @@
+{
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "^apply_patch$",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "root=$(git rev-parse --show-toplevel) || exit 0; d=\"$root/scripts/lint\"; [ -f \"$d/__main__.py\" ] || exit 0; python3 \"$d\" hook-edit"
+          }
+        ]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "^apply_patch$",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "root=$(git rev-parse --show-toplevel) || exit 0; d=\"$root/scripts/lint\"; [ -f \"$d/__main__.py\" ] || exit 0; python3 \"$d\" hook-patch"
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "root=$(git rev-parse --show-toplevel) || exit 0; d=\"$root/scripts/lint\"; [ -f \"$d/__main__.py\" ] || exit 0; python3 \"$d\" hook-stop"
+          }
+        ]
+      }
+    ],
+    "SubagentStop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "root=$(git rev-parse --show-toplevel) || exit 0; d=\"$root/scripts/lint\"; [ -f \"$d/__main__.py\" ] || exit 0; python3 \"$d\" hook-stop"
+          }
+        ]
+      }
+    ]
+  }
+}

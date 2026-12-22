@@ -10,17 +10,20 @@ import traceback
 EXIT_CLEAN, EXIT_FOUND, EXIT_ERROR = 0, 1, 2
 ENFORCEMENT = """\
 How the checks are run:
-  .claude/settings.json runs hook-edit as the PreToolUse hook of Edit and Write, and hook-stop as the
-  Stop and SubagentStop hooks; both judge the branch from its merge base with dev. The Lint workflow
-  runs `check --since` from the PR's base on every PR and on every push to dev. What a merge brings in
-  from another branch is not judged, only the merge's own resolution. `check --since origin/dev` shows
-  what all of them would report; the rules are in agent_docs/code-comments.md and
+  .claude/settings.json and .codex/hooks.json run hook-edit before edits and hook-stop on Stop and
+  SubagentStop. For Claude, hook-edit judges the edit. For Codex, it only refuses generated docs.
+  Codex runs hook-patch after a successful apply_patch to format C/C++ files and check the branch.
+  The stop hooks also check changes left by failed patches. Review project hooks with /hooks in the
+  Codex CLI to enable them. The stop and patch checks judge the branch from its merge base with dev.
+  The Lint workflow runs `check --since` from the PR's base on every PR and on every push to dev.
+  For merges, the checks judge only the merge's own resolution. `check --since origin/dev` shows
+  what all of them would report. The rules are in agent_docs/code-comments.md and
   agent_docs/carpetx-public-api.md, and `check --help` prints every boundary rule. `doc --write` writes
   agent_docs/carpetx-internals.md, the map of CarpetX/src, agent_docs/carpetx-public-api.md, the guide
   to carpetx.hxx, and agent_docs/carpetx-rk-api.md, the integrator's contract. `symbols` needs a build: the CI workflow runs it after every build and
   agent_scripts/build.sh after a successful one.
 """
-HOOKS = {"hook-edit": "hook_edit", "hook-stop": "hook_stop"}
+HOOKS = {"hook-edit": "hook_edit", "hook-stop": "hook_stop", "hook-patch": "hook_patch"}
 
 
 def run_check(checks, paths: list[str], since: str | None = None) -> int:
@@ -158,8 +161,9 @@ def main(argv: list[str] | None = None) -> int:
     )
     doc.add_argument("names", nargs="*", choices=["internals", "public-api", "rk-api"], metavar="DOC", help="internals, public-api or rk-api (default: all)")
     doc.add_argument("--write", action="store_true", help="write the files instead")
-    commands.add_parser("hook-edit", help="Claude Code PreToolUse hook: deny an Edit or Write that adds a finding or that touches the generated map")
-    commands.add_parser("hook-stop", help="Claude Code Stop hook: block once if the branch added a finding")
+    commands.add_parser("hook-edit", help="deny an Edit or Write that adds a finding, or any edit to generated docs")
+    commands.add_parser("hook-patch", help="format C/C++ files after a successful Codex patch and block if the branch added a finding")
+    commands.add_parser("hook-stop", help="block once if the branch added a finding")
     args = parser.parse_args(argv)
     if args.command in HOOKS:
         return run_hook(HOOKS[args.command])
