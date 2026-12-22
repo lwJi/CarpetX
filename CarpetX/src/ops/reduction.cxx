@@ -375,6 +375,10 @@ reduction<CCTK_REAL, dim> reduce(const gi_t gi, const vi_t vi, const tl_t tl) {
   MPI_Op op = reduction_mpi_op();
   MPI_Allreduce(MPI_IN_PLACE, &red, 1, datatype, op, MPI_COMM_WORLD);
 
+  if (excluded_gi && red.vol == 0)
+    CCTK_ERROR("CarpetX::reduce: CarpetXMask::excluded leaves no cell to "
+               "reduce over");
+
   return red;
 }
 
