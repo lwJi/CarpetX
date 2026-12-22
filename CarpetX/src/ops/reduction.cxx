@@ -90,21 +90,16 @@ MPI_Op reduction_mpi_op() {
 
 namespace {
 
-template <typename Counted>
 CCTK_DEVICE CCTK_HOST CCTK_ATTRIBUTE_ALWAYS_INLINE inline int
 counted_octants(const vect<int, dim> &ipos, const vect<int, dim> &indextype,
-                const Counted &cell_is_counted) {
+                const amrex::Array4<const int> &counted_cells) {
+  const auto nodal = 1 - indextype;
   int count = 0;
-  for (int b = 0; b < 8; ++b) {
-    vect<int, dim> cell_of_octant = ipos;
-    for (int d = 0; d < dim; ++d) {
-      const bool octant_is_on_upper_side = (b >> d) & 1;
-      if (indextype[d] == 0 && !octant_is_on_upper_side)
-        cell_of_octant[d] -= 1;
-    }
-    if (cell_is_counted(cell_of_octant))
-      ++count;
-  }
+  for (int z = 0; z < 2; ++z)
+    for (int y = 0; y < 2; ++y)
+      for (int x = 0; x < 2; ++x)
+        count += counted_cells(ipos[0] - x * nodal[0], ipos[1] - y * nodal[1],
+                               ipos[2] - z * nodal[2]);
   return count;
 }
 
@@ -154,10 +149,6 @@ reduce_array(const amrex::Array4<const T> &restrict vars, const int n,
              const vect<int, dim> &indextype,
              const amrex::Array4<const int> &restrict counted_cells,
              const vect<T, dim> &x0, const vect<T, dim> &dx) {
-  const auto cell_is_counted = [&](const vect<int, dim> &cell) {
-    return counted_cells(cell[0], cell[1], cell[2]) != 0;
-  };
-
   const CCTK_REAL dV = prod(dx);
 
   // Use per-loop reduction objects to reduce round-off error
@@ -169,7 +160,7 @@ reduce_array(const amrex::Array4<const T> &restrict vars, const int n,
       for (int i = tmin[0]; i < tmax[0]; ++i) {
         const vect<int, dim> ipos = {i, j, k};
 
-        const int nactive = counted_octants(ipos, indextype, cell_is_counted);
+        const int nactive = counted_octants(ipos, indextype, counted_cells);
         if (nactive > 0) {
           const T W = nactive / T(8);
 
@@ -299,13 +290,9 @@ reduction<CCTK_REAL, dim> reduce(const gi_t gi, const vi_t vi, const tl_t tl) {
           [=] CCTK_DEVICE(const int b, const int i, const int j,
                           const int k) noexcept -> tuple_type {
             const amrex::Array4<const CCTK_REAL> &restrict vars = data_ma[b];
-            const auto cell_is_counted = [=](const vect<int, dim> &cell) {
-              return counted_ma[b](cell[0], cell[1], cell[2]) != 0;
-            };
-
             const vect<int, dim> ipos{i, j, k};
             const int nactive =
-                counted_octants(ipos, indextype1, cell_is_counted);
+                counted_octants(ipos, indextype1, counted_ma[b]);
             if (nactive == 0)
               return tuple_type(reduction<CCTK_REAL, dim>());
             const CCTK_REAL W = nactive / CCTK_REAL(8);
@@ -336,13 +323,9 @@ reduction<CCTK_REAL, dim> reduce(const gi_t gi, const vi_t vi, const tl_t tl) {
                             const int k) noexcept
                 -> amrex::GpuTuple<amrex::Long, amrex::Long> {
               const amrex::Array4<const CCTK_REAL> &restrict vars = data_ma[b];
-              const auto cell_is_counted = [=](const vect<int, dim> &cell) {
-                return counted_ma[b](cell[0], cell[1], cell[2]) != 0;
-              };
-
               const vect<int, dim> ipos{i, j, k};
               const int nactive =
-                  counted_octants(ipos, indextype1, cell_is_counted);
+                  counted_octants(ipos, indextype1, counted_ma[b]);
               if (nactive == 0)
                 return {noindex, noindex};
 
