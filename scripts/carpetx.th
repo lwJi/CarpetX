@@ -230,6 +230,7 @@ CarpetX/ParticlesX
 CarpetX/PoissonX
 CarpetX/SIMDWaveToyX
 CarpetX/SpacetimeWaveToyX
+CarpetX/SphericalSurface
 CarpetX/StaggeredWaveToyX
 CarpetX/TestArrayGroup
 CarpetX/TestBoundaries

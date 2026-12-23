@@ -1,0 +1,86 @@
+
+IMPLEMENTS: SphericalSurface
+inherits: CoordinatesX
+
+
+
+CCTK_INT FUNCTION GetRefinementLevel (CCTK_POINTER_TO_CONST IN cctkGH)
+USES FUNCTION GetRefinementLevel
+
+CCTK_INT \
+FUNCTION sf_IdFromName (CCTK_INT IN fallbackid, CCTK_POINTER_TO_CONST IN name)
+PROVIDES FUNCTION sf_IdFromName WITH SphericalSurface_IdFromName LANGUAGE C
+
+
+
+PUBLIC:
+
+
+CCTK_REAL sf_active[nsurfaces] TYPE=scalar
+
+CCTK_REAL sf_valid[nsurfaces] TYPE=scalar
+
+
+
+
+
+CCTK_REAL sf_info[nsurfaces] TYPE=scalar
+{
+  
+  sf_area
+  
+  
+  
+  
+  sf_mean_radius
+
+  sf_centroid_x sf_centroid_y sf_centroid_z
+
+  sf_quadrupole_xx sf_quadrupole_xy sf_quadrupole_xz
+  sf_quadrupole_yy sf_quadrupole_yz sf_quadrupole_zz
+  
+  
+  
+  sf_min_radius sf_max_radius
+
+  sf_min_x sf_min_y sf_min_z sf_max_x sf_max_y sf_max_z
+} "Surface information"
+
+
+
+CCTK_REAL sf_minreflevel[nsurfaces] TYPE=scalar
+
+CCTK_REAL sf_maxreflevel[nsurfaces] TYPE=scalar
+
+
+CCTK_REAL sf_radius[nsurfaces] TYPE=array DIM=2 SIZE=maxntheta,maxnphi DISTRIB=constant
+
+CCTK_REAL sf_origin[nsurfaces] TYPE=scalar
+{
+  sf_origin_x sf_origin_y sf_origin_z
+}
+
+
+  
+CCTK_REAL sf_coordinate_descriptors[nsurfaces] TYPE=scalar
+{
+  sf_origin_theta sf_origin_phi
+  sf_delta_theta sf_delta_phi
+} "Surface coordinate descriptors"
+
+
+
+CCTK_REAL sf_shape_descriptors[nsurfaces] TYPE=scalar
+{
+  sf_ntheta sf_nphi
+  sf_nghoststheta sf_nghostsphi
+} "Surface shape descriptors"
+
+
+private:
+
+
+CCTK_REAL sf_coordinate_estimators[nsurfaces] TYPE=scalar
+{
+  sf_delta_theta_estimate sf_delta_phi_estimate
+} "Surface coordinate estimators"
