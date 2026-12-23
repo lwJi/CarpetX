@@ -8,7 +8,7 @@ STORAGE: sf_shape_descriptors
 
 
 
-SCHEDULE SphericalSurface_Setup AT basegrid
+SCHEDULE SphericalSurface_Setup AT wragh
 {
   LANG: C
   OPTIONS: global
@@ -16,7 +16,10 @@ SCHEDULE SphericalSurface_Setup AT basegrid
   WRITES: SphericalSurface::sf_coordinate_descriptors(everywhere)
   WRITES: SphericalSurface::sf_active(everywhere)
   WRITES: SphericalSurface::sf_valid(everywhere)
-} "Calculate surface coordinate descriptors"
+  WRITES: SphericalSurface::sf_info(everywhere)
+  WRITES: SphericalSurface::sf_origin(everywhere)
+  WRITES: SphericalSurface::sf_radius(everywhere)
+} "Set the angle grid of every surface from the parameters, and give every surface no shape"
 
 SCHEDULE SphericalSurface_Set AT basegrid BEFORE SphericalSurface_HasBeenSet
 {
