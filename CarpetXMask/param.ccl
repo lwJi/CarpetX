@@ -22,3 +22,14 @@ CCTK_REAL excluded_radius[10] "radius of excluded region" STEERABLE=always
 BOOLEAN exclude_exterior[10] "exclude the exterior of this radius, otherwise the interior" STEERABLE=always
 {
 } no
+
+CCTK_INT excluded_surface[10] "Index of the spherical surface whose inside is excluded" STEERABLE=always
+{
+  -1  :: "no surface"
+  0:* :: "a surface of SphericalSurface"
+} -1
+
+CCTK_REAL excluded_surface_factor[10] "The surface is scaled by this factor about its origin" STEERABLE=always
+{
+  0:* :: ""
+} 1.0

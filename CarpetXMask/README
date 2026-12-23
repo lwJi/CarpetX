@@ -32,7 +32,21 @@ exclude_exterior is set for the slot:
 
 A sphere is tested in each patch's own coordinates.
 
-3. Other regions
+3. Surfaces
+
+Up to ten surfaces of the thorn SphericalSurface are named by their index,
+with the parameter names and defaults of CarpetMask. A slot is on when its
+index is not negative. A cell is excluded when its centre is inside the
+surface, scaled by excluded_surface_factor about the surface's origin:
+
+  SphericalSurface::nsurfaces             = 1
+  CarpetXMask::excluded_surface[0]        = 0
+  CarpetXMask::excluded_surface_factor[0] = 1.0
+
+The radius in a direction is the one stored at the nearest point of the
+surface's angle grid. A surface that holds no shape leaves nothing out.
+
+4. Other regions
 
 The mask is rebuilt in the schedule group CarpetXMask_SetupMask, which
 runs at basegrid, at poststep and after recovery. CarpetXMask_Reset sets

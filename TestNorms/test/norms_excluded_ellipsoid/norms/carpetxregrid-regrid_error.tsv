@@ -1,0 +1,2 @@
+# 1:iteration	2:time	3:carpetxregrid::regrid_error.min	4:carpetxregrid::regrid_error.max	5:carpetxregrid::regrid_error.sum	6:carpetxregrid::regrid_error.avg	7:carpetxregrid::regrid_error.stddev	8:carpetxregrid::regrid_error.volume	9:carpetxregrid::regrid_error.L1norm	10:carpetxregrid::regrid_error.L2norm	11:carpetxregrid::regrid_error.maxabs
+0	0.0000000000000000e+00	0.0000000000000000e+00	1.0000000000000000e+00	2.7640625000000016e-02	3.9512095972625196e-03	6.2734340994235527e-02	6.9954843750000046e+00	3.9512095972625196e-03	6.2858647752417646e-02	1.0000000000000000e+00
