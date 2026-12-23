@@ -1,5 +1,5 @@
 
-SRCS = check.c radius.c setup.cc
+SRCS = check.cxx set.cxx setup.cxx
 
 SUBDIRS = 
 

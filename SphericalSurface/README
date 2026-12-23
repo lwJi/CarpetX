@@ -1,8 +1,5 @@
 Cactus Code Thorn SphericalSurface
-Thorn Author(s)     : Erik Schnetter <schnetter@cct.lsu.edu>
-Thorn Maintainer(s) : Erik Schnetter <schnetter@cct.lsu.edu>
+Author(s)    : Erik Schnetter <schnetter@cct.lsu.edu>
+Maintainer(s): Erik Schnetter <schnetter@cct.lsu.edu>
+Licence      : GPL
 --------------------------------------------------------------------------
-
-Purpose of the thorn:
-
-Store spherical surfaces.

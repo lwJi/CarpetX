@@ -1,18 +1,14 @@
-#include <assert.h>
-#include <math.h>
-#include <stdio.h>
+#include <cctk.h>
+#include <cctk_Arguments.h>
+#include <cctk_Parameters.h>
 
-#include "cctk.h"
-#include "cctk_Arguments.h"
-#include "cctk_Parameters.h"
+namespace SphericalSurface {
 
-void SphericalSurface_CheckState(CCTK_ARGUMENTS) {
+extern "C" void SphericalSurface_CheckState(CCTK_ARGUMENTS) {
   DECLARE_CCTK_ARGUMENTS_SphericalSurface_CheckState;
   DECLARE_CCTK_PARAMETERS;
 
-  int n;
-
-  for (n = 0; n < nsurfaces; ++n) {
+  for (int n = 0; n < nsurfaces; ++n) {
 
     if (sf_valid[n] > 0 && sf_active[n] == 0) {
 
@@ -24,3 +20,5 @@ void SphericalSurface_CheckState(CCTK_ARGUMENTS) {
     }
   }
 }
+
+} // namespace SphericalSurface

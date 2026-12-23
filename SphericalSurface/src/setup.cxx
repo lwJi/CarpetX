@@ -1,10 +1,11 @@
-#include <assert.h>
-#include <math.h>
-#include <stdio.h>
+#include <cctk.h>
+#include <cctk_Arguments.h>
+#include <cctk_Parameters.h>
 
-#include "cctk.h"
-#include "cctk_Arguments.h"
-#include "cctk_Parameters.h"
+#include <cassert>
+#include <cmath>
+
+namespace SphericalSurface {
 
 static bool all_sf_names_are_unique(CCTK_INT warnlevel);
 
@@ -73,7 +74,7 @@ extern "C" void SphericalSurface_Setup(CCTK_ARGUMENTS) {
   DECLARE_CCTK_ARGUMENTS_SphericalSurface_Setup;
   DECLARE_CCTK_PARAMETERS;
 
-  CCTK_REAL const pi = 4 * atan(CCTK_REAL(1.0));
+  CCTK_REAL const pi = 4 * std::atan(CCTK_REAL(1.0));
 
   int ierr;
 
@@ -153,3 +154,5 @@ extern "C" void SphericalSurface_Setup(CCTK_ARGUMENTS) {
     sf_valid[n] = 0;
   }
 }
+
+} // namespace SphericalSurface

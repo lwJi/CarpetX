@@ -1,35 +1,27 @@
-#include <assert.h>
-#include <math.h>
-#include <stdio.h>
+#include <cctk.h>
+#include <cctk_Arguments.h>
+#include <cctk_Parameters.h>
 
-#include "cctk.h"
-#include "cctk_Arguments.h"
-#include "cctk_Parameters.h"
+#include <algorithm>
+#include <cmath>
 
-static CCTK_REAL min(CCTK_REAL const x, CCTK_REAL const y) {
-  return x < y ? x : y;
-}
+namespace SphericalSurface {
 
-static CCTK_REAL max(CCTK_REAL const x, CCTK_REAL const y) {
-  return x > y ? x : y;
-}
-
-void SphericalSurface_Set(CCTK_ARGUMENTS) {
+extern "C" void SphericalSurface_Set(CCTK_ARGUMENTS) {
   DECLARE_CCTK_ARGUMENTS_SphericalSurface_Set;
   DECLARE_CCTK_PARAMETERS;
 
+  using std::cos, std::pow, std::sin, std::sqrt;
+
   CCTK_REAL const pi = 3.1415926535897932384626433832795028841971693993751;
 
-  int n;
-  int i, j;
-
-  for (n = 0; n < nsurfaces; ++n) {
+  for (int n = 0; n < nsurfaces; ++n) {
 
     sf_active[n] = 0;
     sf_valid[n] = 0;
 
-    for (j = 0; j < maxnphi; ++j) {
-      for (i = 0; i < maxntheta; ++i) {
+    for (int j = 0; j < maxnphi; ++j) {
+      for (int i = 0; i < maxntheta; ++i) {
         int const ind = i + maxntheta * (j + maxnphi * n);
         sf_radius[ind] = 0.0;
       }
@@ -91,8 +83,8 @@ void SphericalSurface_Set(CCTK_ARGUMENTS) {
       sf_max_y[n] = origin_y[n] + radius[n];
       sf_max_z[n] = origin_z[n] + radius[n];
 
-      for (j = 0; j < sf_nphi[n]; ++j) {
-        for (i = 0; i < sf_ntheta[n]; ++i) {
+      for (int j = 0; j < sf_nphi[n]; ++j) {
+        for (int i = 0; i < sf_ntheta[n]; ++i) {
           int const ind = i + maxntheta * (j + maxnphi * n);
           sf_radius[ind] = radius[n];
         }
@@ -126,8 +118,8 @@ void SphericalSurface_Set(CCTK_ARGUMENTS) {
       sf_quadrupole_yz[n] = 0.0;
       sf_quadrupole_zz[n] = 1.0 / rx2;
 
-      sf_min_radius[n] = min(radius_x[n], min(radius_y[n], radius_z[n]));
-      sf_max_radius[n] = max(radius_x[n], max(radius_y[n], radius_z[n]));
+      sf_min_radius[n] = std::min({radius_x[n], radius_y[n], radius_z[n]});
+      sf_max_radius[n] = std::max({radius_x[n], radius_y[n], radius_z[n]});
 
       sf_min_x[n] = origin_x[n] - radius_x[n];
       sf_min_y[n] = origin_y[n] - radius_y[n];
@@ -136,8 +128,8 @@ void SphericalSurface_Set(CCTK_ARGUMENTS) {
       sf_max_y[n] = origin_y[n] + radius_y[n];
       sf_max_z[n] = origin_z[n] + radius_z[n];
 
-      for (j = 0; j < sf_nphi[n]; ++j) {
-        for (i = 0; i < sf_ntheta[n]; ++i) {
+      for (int j = 0; j < sf_nphi[n]; ++j) {
+        for (int i = 0; i < sf_ntheta[n]; ++i) {
           int const ind = i + maxntheta * (j + maxnphi * n);
           CCTK_REAL const theta = sf_origin_theta[n] + i * sf_delta_theta[n];
           CCTK_REAL const phi = sf_origin_phi[n] + j * sf_delta_phi[n];
@@ -182,8 +174,8 @@ void SphericalSurface_Set(CCTK_ARGUMENTS) {
       sf_max_y[n] = 0.0;
       sf_max_z[n] = 0.0;
 
-      for (j = 0; j < maxnphi; ++j) {
-        for (i = 0; i < maxntheta; ++i) {
+      for (int j = 0; j < maxnphi; ++j) {
+        for (int i = 0; i < maxntheta; ++i) {
           int const ind = i + maxntheta * (j + maxnphi * n);
           sf_radius[ind] = 0.0;
         }
@@ -195,3 +187,5 @@ void SphericalSurface_Set(CCTK_ARGUMENTS) {
     }
   }
 }
+
+} // namespace SphericalSurface

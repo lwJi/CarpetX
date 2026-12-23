@@ -1,6 +1,5 @@
 ActiveThorns = "
     CarpetX
-    CoordinatesX
     IOUtil
     SphericalSurface
 "
