@@ -4,3 +4,4 @@ INHERITS: SphericalSurface
 
 USES INCLUDE HEADER: loop.hxx
 USES INCLUDE HEADER: sphericalsurface.hxx
+USES INCLUDE HEADER: vect.hxx

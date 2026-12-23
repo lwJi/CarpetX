@@ -1,5 +1,5 @@
 
-SRCS = check.cxx set.cxx setup.cxx
+SRCS = check.cxx set.cxx setup.cxx shape.cxx
 
 SUBDIRS = 
 

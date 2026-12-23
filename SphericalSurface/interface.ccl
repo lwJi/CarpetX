@@ -3,6 +3,7 @@ IMPLEMENTS: SphericalSurface
 INCLUDES HEADER: sphericalsurface.hxx IN sphericalsurface.hxx
 
 USES INCLUDE HEADER: loop.hxx
+USES INCLUDE HEADER: vect.hxx
 
 CCTK_INT \
 FUNCTION sf_IdFromName (CCTK_INT IN fallbackid, CCTK_POINTER_TO_CONST IN name)
