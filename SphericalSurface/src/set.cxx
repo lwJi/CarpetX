@@ -1,3 +1,5 @@
+#include "sphericalsurface.hxx"
+
 #include <cctk.h>
 #include <cctk_Arguments.h>
 #include <cctk_Parameters.h>
@@ -53,6 +55,8 @@ extern "C" void SphericalSurface_Set(CCTK_ARGUMENTS) {
       continue;
     }
 
+    const AngleGrid grid = angle_grid(cctkGH, n);
+
     if (set_spherical[n]) {
 
       sf_active[n] = +1;
@@ -83,8 +87,8 @@ extern "C" void SphericalSurface_Set(CCTK_ARGUMENTS) {
       sf_max_y[n] = origin_y[n] + radius[n];
       sf_max_z[n] = origin_z[n] + radius[n];
 
-      for (int j = 0; j < sf_nphi[n]; ++j) {
-        for (int i = 0; i < sf_ntheta[n]; ++i) {
+      for (int j = 0; j < grid.nphi; ++j) {
+        for (int i = 0; i < grid.ntheta; ++i) {
           int const ind = i + maxntheta * (j + maxnphi * n);
           sf_radius[ind] = radius[n];
         }
@@ -128,11 +132,11 @@ extern "C" void SphericalSurface_Set(CCTK_ARGUMENTS) {
       sf_max_y[n] = origin_y[n] + radius_y[n];
       sf_max_z[n] = origin_z[n] + radius_z[n];
 
-      for (int j = 0; j < sf_nphi[n]; ++j) {
-        for (int i = 0; i < sf_ntheta[n]; ++i) {
+      for (int j = 0; j < grid.nphi; ++j) {
+        for (int i = 0; i < grid.ntheta; ++i) {
           int const ind = i + maxntheta * (j + maxnphi * n);
-          CCTK_REAL const theta = sf_origin_theta[n] + i * sf_delta_theta[n];
-          CCTK_REAL const phi = sf_origin_phi[n] + j * sf_delta_phi[n];
+          CCTK_REAL const theta = grid.theta(i);
+          CCTK_REAL const phi = grid.phi(j);
           CCTK_REAL const x2 = pow(sin(theta) * cos(phi), 2);
           CCTK_REAL const y2 = pow(sin(theta) * sin(phi), 2);
           CCTK_REAL const z2 = pow(cos(theta), 2);

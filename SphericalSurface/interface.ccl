@@ -1,6 +1,10 @@
 
 IMPLEMENTS: SphericalSurface
 
+INCLUDES HEADER: sphericalsurface.hxx IN sphericalsurface.hxx
+
+USES INCLUDE HEADER: loop.hxx
+
 
 
 CCTK_INT \

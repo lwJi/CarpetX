@@ -1,3 +1,5 @@
+#include "sphericalsurface.hxx"
+
 #include <cctk.h>
 #include <cctk_Arguments.h>
 #include <cctk_Parameters.h>
@@ -70,78 +72,108 @@ extern "C" void SphericalSurface_ParamCheck(CCTK_ARGUMENTS) {
   }
 }
 
-extern "C" void SphericalSurface_Setup(CCTK_ARGUMENTS) {
-  DECLARE_CCTK_ARGUMENTS_SphericalSurface_Setup;
+static AngleGrid angle_grid_from_parameters(const int n) {
   DECLARE_CCTK_PARAMETERS;
 
   CCTK_REAL const pi = 4 * std::atan(CCTK_REAL(1.0));
 
-  int ierr;
+  if (ntheta[n] < 3 * nghoststheta[n] || ntheta[n] > maxntheta)
+    CCTK_VERROR("Surface %d: ntheta = %d must be at least 3 * nghoststheta = "
+                "%d and at most maxntheta = %d",
+                n, int(ntheta[n]), int(3 * nghoststheta[n]), int(maxntheta));
+  if (nphi[n] < 3 * nghostsphi[n] || nphi[n] > maxnphi)
+    CCTK_VERROR("Surface %d: nphi = %d must be at least 3 * nghostsphi = %d "
+                "and at most maxnphi = %d",
+                n, int(nphi[n]), int(3 * nghostsphi[n]), int(maxnphi));
 
-  if (nsurfaces == 0)
-    return;
+  AngleGrid grid;
+  grid.ntheta = ntheta[n];
+  grid.nphi = nphi[n];
+  grid.nghoststheta = nghoststheta[n];
+  grid.nghostsphi = nghostsphi[n];
 
-  int const group = CCTK_GroupIndex("SphericalSurface::sf_radius");
-  assert(group >= 0);
-  cGroup groupinfo;
-  ierr = CCTK_GroupData(group, &groupinfo);
-  assert(!ierr);
-  cGroupDynamicData groupdata;
-  ierr = CCTK_GroupDynamicData(cctkGH, group, &groupdata);
-  assert(!ierr);
+  if (symmetric_z[n]) {
+
+    grid.delta_theta = pi / 2 / (grid.ntheta - 2 * nghoststheta[n] - 0.5);
+    grid.origin_theta = -(nghoststheta[n] - 0.5) * grid.delta_theta;
+
+  } else {
+
+    grid.delta_theta = pi / (grid.ntheta - 2 * nghoststheta[n]);
+    grid.origin_theta = -(nghoststheta[n] - 0.5) * grid.delta_theta;
+  }
+
+  if (symmetric_x[n]) {
+    if (symmetric_y[n]) {
+
+      assert(grid.nphi - 2 * nghostsphi[n] >= 1);
+      grid.delta_phi = pi / 2 / (grid.nphi - 2 * nghostsphi[n] - 1);
+      grid.origin_phi = -nghostsphi[n] * grid.delta_phi;
+
+    } else {
+
+      assert(grid.nphi - 2 * nghostsphi[n] >= 2);
+      grid.delta_phi = pi / (grid.nphi - 2 * nghostsphi[n] - 1);
+      grid.origin_phi = -pi / 2 - nghostsphi[n] * grid.delta_phi;
+    }
+  } else {
+    if (symmetric_y[n]) {
+
+      assert(grid.nphi - 2 * nghostsphi[n] >= 2);
+      grid.delta_phi = pi / (grid.nphi - 2 * nghostsphi[n] - 1);
+      grid.origin_phi = -nghostsphi[n] * grid.delta_phi;
+
+    } else {
+
+      assert(grid.nphi - 2 * nghostsphi[n] >= 4);
+      grid.delta_phi = 2 * pi / (grid.nphi - 2 * nghostsphi[n]);
+      grid.origin_phi = -nghostsphi[n] * grid.delta_phi;
+    }
+  }
+
+  return grid;
+}
+
+AngleGrid angle_grid(const cGH *const cctkGH, const int surface) {
+  DECLARE_CCTK_PARAMETERS;
+
+  assert(surface >= 0 && surface < nsurfaces);
+
+  const auto stored = [&](const char *const first_variable_of_member) {
+    const void *const member =
+        CCTK_VarDataPtr(cctkGH, 0, first_variable_of_member);
+    assert(member);
+    return static_cast<const CCTK_REAL *>(member)[surface];
+  };
+
+  AngleGrid grid;
+  grid.ntheta = int(stored("SphericalSurface::sf_ntheta[0]"));
+  grid.nphi = int(stored("SphericalSurface::sf_nphi[0]"));
+  grid.nghoststheta = int(stored("SphericalSurface::sf_nghoststheta[0]"));
+  grid.nghostsphi = int(stored("SphericalSurface::sf_nghostsphi[0]"));
+  grid.origin_theta = stored("SphericalSurface::sf_origin_theta[0]");
+  grid.delta_theta = stored("SphericalSurface::sf_delta_theta[0]");
+  grid.origin_phi = stored("SphericalSurface::sf_origin_phi[0]");
+  grid.delta_phi = stored("SphericalSurface::sf_delta_phi[0]");
+  return grid;
+}
+
+extern "C" void SphericalSurface_Setup(CCTK_ARGUMENTS) {
+  DECLARE_CCTK_ARGUMENTS_SphericalSurface_Setup;
+  DECLARE_CCTK_PARAMETERS;
 
   for (int n = 0; n < nsurfaces; ++n) {
 
-    assert(groupdata.dim == 2);
-    assert(groupdata.gsh[0] >= ntheta[n]);
-    assert(groupdata.gsh[1] >= nphi[n]);
+    const AngleGrid grid = angle_grid_from_parameters(n);
 
-    assert(ntheta[n] >= 3 * nghoststheta[n] && ntheta[n] <= maxntheta);
-    assert(nphi[n] >= 3 * nghostsphi[n] && nphi[n] <= maxnphi);
-
-    sf_ntheta[n] = ntheta[n];
-    sf_nphi[n] = nphi[n];
-    sf_nghoststheta[n] = nghoststheta[n];
-    sf_nghostsphi[n] = nghostsphi[n];
-
-    if (symmetric_z[n]) {
-
-      sf_delta_theta[n] = pi / 2 / (sf_ntheta[n] - 2 * nghoststheta[n] - 0.5);
-      sf_origin_theta[n] = -(nghoststheta[n] - 0.5) * sf_delta_theta[n];
-
-    } else {
-
-      sf_delta_theta[n] = pi / (sf_ntheta[n] - 2 * nghoststheta[n]);
-      sf_origin_theta[n] = -(nghoststheta[n] - 0.5) * sf_delta_theta[n];
-    }
-
-    if (symmetric_x[n]) {
-      if (symmetric_y[n]) {
-
-        assert(sf_nphi[n] - 2 * nghostsphi[n] >= 1);
-        sf_delta_phi[n] = pi / 2 / (sf_nphi[n] - 2 * nghostsphi[n] - 1);
-        sf_origin_phi[n] = -nghostsphi[n] * sf_delta_phi[n];
-
-      } else {
-
-        assert(sf_nphi[n] - 2 * nghostsphi[n] >= 2);
-        sf_delta_phi[n] = pi / (sf_nphi[n] - 2 * nghostsphi[n] - 1);
-        sf_origin_phi[n] = -pi / 2 - nghostsphi[n] * sf_delta_phi[n];
-      }
-    } else {
-      if (symmetric_y[n]) {
-
-        assert(sf_nphi[n] - 2 * nghostsphi[n] >= 2);
-        sf_delta_phi[n] = pi / (sf_nphi[n] - 2 * nghostsphi[n] - 1);
-        sf_origin_phi[n] = -nghostsphi[n] * sf_delta_phi[n];
-
-      } else {
-
-        assert(sf_nphi[n] - 2 * nghostsphi[n] >= 4);
-        sf_delta_phi[n] = 2 * pi / (sf_nphi[n] - 2 * nghostsphi[n]);
-        sf_origin_phi[n] = -nghostsphi[n] * sf_delta_phi[n];
-      }
-    }
+    sf_ntheta[n] = grid.ntheta;
+    sf_nphi[n] = grid.nphi;
+    sf_nghoststheta[n] = grid.nghoststheta;
+    sf_nghostsphi[n] = grid.nghostsphi;
+    sf_origin_theta[n] = grid.origin_theta;
+    sf_delta_theta[n] = grid.delta_theta;
+    sf_origin_phi[n] = grid.origin_phi;
+    sf_delta_phi[n] = grid.delta_phi;
 
     if (verbose) {
       CCTK_VInfo(
