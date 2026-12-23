@@ -15,3 +15,15 @@ SCHEDULE TestSphericalSurface_Store AT poststep AFTER SphericalSurface_Set BEFOR
   WRITES: SphericalSurface::sf_origin(everywhere)
   WRITES: SphericalSurface::sf_radius(everywhere)
 } "Store an ellipsoid in a surface at iteration 0, and only sf_valid = 0 at every later step"
+
+SCHEDULE TestSphericalSurface_CheckView AT analysis
+{
+  LANG: C
+  OPTIONS: global
+  READS: SphericalSurface::sf_shape_descriptors
+  READS: SphericalSurface::sf_coordinate_descriptors
+  READS: SphericalSurface::sf_active
+  READS: SphericalSurface::sf_origin
+  READS: SphericalSurface::sf_radius
+  READS: SphericalSurface::sf_radius_range
+} "Stop the run unless SphericalSurface::Shape gives the stored radius at every interior angle, and has 0.99 of it inside and 1.01 of it outside"

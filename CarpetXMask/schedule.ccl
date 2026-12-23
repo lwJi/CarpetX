@@ -8,7 +8,7 @@ SCHEDULE GROUP CarpetXMask_SetupMask AT poststep AFTER SphericalSurface_HasBeenS
 {
 } "Set the mask of cells that reductions leave out"
 
-SCHEDULE GROUP CarpetXMask_SetupMask AT post_recover_variables
+SCHEDULE GROUP CarpetXMask_SetupMask AT post_recover_variables AFTER SphericalSurface_HasBeenSet
 {
 } "Set the mask of cells that reductions leave out"
 
@@ -24,3 +24,16 @@ SCHEDULE CarpetXMask_Spheres IN CarpetXMask_SetupMask AFTER CarpetXMask_Reset
   READS: CarpetXMask::excluded(interior)
   WRITES: CarpetXMask::excluded(interior)
 } "Leave out the cells whose centre is in an excluded sphere"
+
+SCHEDULE CarpetXMask_Surfaces IN CarpetXMask_SetupMask AFTER CarpetXMask_Reset
+{
+  LANG: C
+  READS: SphericalSurface::sf_active
+  READS: SphericalSurface::sf_origin
+  READS: SphericalSurface::sf_radius
+  READS: SphericalSurface::sf_shape_descriptors
+  READS: SphericalSurface::sf_coordinate_descriptors
+  READS: SphericalSurface::sf_radius_range
+  READS: CarpetXMask::excluded(interior)
+  WRITES: CarpetXMask::excluded(interior)
+} "Leave out the cells whose centre is inside an excluded surface"

@@ -1,4 +1,5 @@
 #include <loop_device.hxx>
+#include <sphericalsurface.hxx>
 #include <vect.hxx>
 
 #include <cctk.h>
@@ -55,6 +56,28 @@ extern "C" void CarpetXMask_Spheres(CCTK_ARGUMENTS) {
           }
         }
       });
+}
+
+extern "C" void CarpetXMask_Surfaces(CCTK_ARGUMENTS) {
+  DECLARE_CCTK_ARGUMENTSX_CarpetXMask_Surfaces;
+  DECLARE_CCTK_PARAMETERS;
+
+  for (int slot = 0; slot < num_slots; ++slot) {
+    if (excluded_surface[slot] < 0)
+      continue;
+    const SphericalSurface::Shape shape =
+        SphericalSurface::shape(cctkGH, excluded_surface[slot]);
+    if (!shape.holds_shape())
+      continue;
+    const CCTK_REAL factor = excluded_surface_factor[slot];
+
+    grid.loop_int_device<1, 1, 1>(grid.nghostzones,
+                                  [=] CCTK_DEVICE(const Loop::PointDesc &p)
+                                      CCTK_ATTRIBUTE_ALWAYS_INLINE {
+                                        if (shape.contains(p.X, factor))
+                                          excluded(p.I) = 1;
+                                      });
+  }
 }
 
 } // namespace CarpetXMask

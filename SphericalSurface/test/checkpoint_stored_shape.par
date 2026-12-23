@@ -1,6 +1,7 @@
 ActiveThorns = "
     BoxInBox
     CarpetX
+    CarpetXMask
     IOUtil
     MovingBoxToy
     SphericalSurface
@@ -48,6 +49,8 @@ TestSphericalSurface::stored_origin_x = -0.5
 TestSphericalSurface::stored_origin_y = 0.125
 TestSphericalSurface::stored_origin_z = 0.0625
 
+CarpetXMask::excluded_surface[0] = 0
+
 IO::out_dir = $parfile
 IO::out_every = 1
 IO::out_fileinfo = "axis labels"
@@ -64,6 +67,9 @@ CarpetX::out_tsv_vars = "
     SphericalSurface::sf_coordinate_descriptors
     SphericalSurface::sf_shape_descriptors
 "
+CarpetX::out_norm_vars = "CarpetXMask::excluded"
+CarpetX::out_norm_omit_unstable = yes
+CarpetX::out_norm_omit_sumloc_for_backward_compatibility = yes
 
 CarpetX::checkpoint_method = "openpmd"
 IO::checkpoint_dir = $parfile + "/checkpoints"

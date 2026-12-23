@@ -1,0 +1,1 @@
+SphericalSurface::shape: surface 0 has symmetric_x, symmetric_y or symmetric_z set and covers part of the sphere; a kernel can ask only a full surface

@@ -2,6 +2,7 @@ ActiveThorns = "
     CarpetX
     CarpetXMask
     IOUtil
+    SphericalSurface
     TestNorms
 "
 

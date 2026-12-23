@@ -1,0 +1,2 @@
+# 1:iteration	2:time	3:carpetxmask::excluded.min	4:carpetxmask::excluded.max	5:carpetxmask::excluded.sum	6:carpetxmask::excluded.avg	7:carpetxmask::excluded.stddev	8:carpetxmask::excluded.volume	9:carpetxmask::excluded.L1norm	10:carpetxmask::excluded.L2norm	11:carpetxmask::excluded.maxabs
+0	0.0000000000000000e+00	0.0000000000000000e+00	0.0000000000000000e+00	0.0000000000000000e+00	0.0000000000000000e+00	0.0000000000000000e+00	6.3092500000000040e+00	0.0000000000000000e+00	0.0000000000000000e+00	0.0000000000000000e+00

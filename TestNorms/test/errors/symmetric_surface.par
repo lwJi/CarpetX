@@ -1,0 +1,63 @@
+ActiveThorns = "
+    CarpetX
+    CarpetXMask
+    IOUtil
+    SphericalSurface
+    TestNorms
+"
+
+$nlevels = 2
+$ncells = 20
+$blocking_factor = 2
+
+Cactus::cctk_show_schedule = "no"
+Cactus::cctk_full_warnings = "yes"
+
+Cactus::presync_mode = "mixed-error"
+
+Cactus::cctk_itlast = 0
+
+CarpetX::ghost_size = 1
+CarpetX::prolongation_type = "conservative"
+CarpetX::prolongation_order = 1
+CarpetX::verbose = no
+
+CarpetX::xmin = -1.+0.1234567
+CarpetX::ymin = -1.+0.2345678
+CarpetX::zmin = -1.+0.3456789
+CarpetX::xmax = +1.+0.1234567
+CarpetX::ymax = +1.+0.2345678
+CarpetX::zmax = +1.+0.3456789
+
+CarpetX::ncells_x = $ncells
+CarpetX::ncells_y = $ncells
+CarpetX::ncells_z = $ncells
+
+CarpetX::blocking_factor_x = $blocking_factor
+CarpetX::blocking_factor_y = $blocking_factor
+CarpetX::blocking_factor_z = $blocking_factor
+
+CarpetX::max_num_levels = $nlevels
+CarpetX::regrid_every = 1
+Driver::regrid_error_threshold = 0.01
+
+CarpetX::dtfac = 0.5
+
+SphericalSurface::nsurfaces = 1
+SphericalSurface::symmetric_z[0] = yes
+SphericalSurface::set_spherical[0] = yes
+SphericalSurface::radius[0] = 0.2
+SphericalSurface::origin_x[0] = 0.25
+
+CarpetXMask::excluded_surface[0] = 0
+
+IO::parfile_write = "no"
+IO::out_fileinfo = "axis labels"
+
+IO::out_dir = $parfile
+IO::out_every = 1
+
+CarpetX::out_metadata = no
+CarpetX::out_norm_vars = "all"
+CarpetX::out_norm_omit_unstable = yes
+CarpetX::out_norm_omit_sumloc_for_backward_compatibility = yes
