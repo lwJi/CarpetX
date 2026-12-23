@@ -27,6 +27,11 @@ SCHEDULE SphericalSurface_Set AT basegrid BEFORE SphericalSurface_HasBeenSet
   OPTIONS: global
   READS: SphericalSurface::sf_shape_descriptors
   READS: SphericalSurface::sf_coordinate_descriptors
+  READS: SphericalSurface::sf_active
+  READS: SphericalSurface::sf_valid
+  READS: SphericalSurface::sf_info
+  READS: SphericalSurface::sf_origin
+  READS: SphericalSurface::sf_radius
   WRITES: SphericalSurface::sf_active(everywhere)
   WRITES: SphericalSurface::sf_valid(everywhere)
   WRITES: SphericalSurface::sf_info(everywhere)
@@ -46,6 +51,11 @@ SCHEDULE SphericalSurface_Set AT poststep BEFORE SphericalSurface_HasBeenSet
   OPTIONS: global
   READS: SphericalSurface::sf_shape_descriptors
   READS: SphericalSurface::sf_coordinate_descriptors
+  READS: SphericalSurface::sf_active
+  READS: SphericalSurface::sf_valid
+  READS: SphericalSurface::sf_info
+  READS: SphericalSurface::sf_origin
+  READS: SphericalSurface::sf_radius
   WRITES: SphericalSurface::sf_active(everywhere)
   WRITES: SphericalSurface::sf_valid(everywhere)
   WRITES: SphericalSurface::sf_info(everywhere)
