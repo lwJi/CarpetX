@@ -29,4 +29,6 @@ Comments in thorn files can only be deleted; the hooks and the `Lint` CI workflo
 
 ## Commit & Pull Request Guidelines
 
+Omit AI attribution and session links from commits and pull requests.
+
 Recent history favors short subject lines with a thorn prefix, for example `ODESolvers: check more of the RK method table at compile time`. Keep commits focused on one thorn or one behavior change. PRs should explain the scientific or runtime impact, list the tests run, and link the relevant issue or discussion. Include plots or output snippets when a change affects diagnostics, IO, or visible simulation results.
