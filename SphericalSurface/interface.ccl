@@ -4,9 +4,6 @@ inherits: CoordinatesX
 
 
 
-CCTK_INT FUNCTION GetRefinementLevel (CCTK_POINTER_TO_CONST IN cctkGH)
-USES FUNCTION GetRefinementLevel
-
 CCTK_INT \
 FUNCTION sf_IdFromName (CCTK_INT IN fallbackid, CCTK_POINTER_TO_CONST IN name)
 PROVIDES FUNCTION sf_IdFromName WITH SphericalSurface_IdFromName LANGUAGE C
@@ -48,11 +45,6 @@ CCTK_REAL sf_info[nsurfaces] TYPE=scalar
 
 
 
-CCTK_REAL sf_minreflevel[nsurfaces] TYPE=scalar
-
-CCTK_REAL sf_maxreflevel[nsurfaces] TYPE=scalar
-
-
 CCTK_REAL sf_radius[nsurfaces] TYPE=array DIM=2 SIZE=maxntheta,maxnphi DISTRIB=constant
 
 CCTK_REAL sf_origin[nsurfaces] TYPE=scalar
@@ -75,12 +67,3 @@ CCTK_REAL sf_shape_descriptors[nsurfaces] TYPE=scalar
   sf_ntheta sf_nphi
   sf_nghoststheta sf_nghostsphi
 } "Surface shape descriptors"
-
-
-private:
-
-
-CCTK_REAL sf_coordinate_estimators[nsurfaces] TYPE=scalar
-{
-  sf_delta_theta_estimate sf_delta_phi_estimate
-} "Surface coordinate estimators"

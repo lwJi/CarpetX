@@ -14,26 +14,6 @@ CCTK_STRING name[42] "User friendly name of spherical surface" STEERABLE=always
 } ""
 
 
-BOOLEAN auto_res[42] "Automatically determine resolution according to radius and Cartesian resolution"
-{
-} no
-
-
-CCTK_REAL auto_res_ratio[42] "Multiplicative factor by which we want to scale the resolution with respect to Cartesian resolution"
-{
-  0:* :: ""
-} 2.0
-
-
-KEYWORD auto_res_grid[42] "Choose resolution according to how grids overlap"   
-{
-  "fully contained" :: "SF must be fully contained in Cartesian grid"
-  "overlap"         :: "SF overlaps with grid"
-  "multipatch"      :: "SF potentially overlaps with a spherical mutipatch grid"
-} "fully contained"
-
-
-
 BOOLEAN verbose "Shall I be verbose?"
 {
 } no

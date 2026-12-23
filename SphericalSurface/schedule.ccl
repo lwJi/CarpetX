@@ -4,29 +4,14 @@ STORAGE: sf_valid
 STORAGE: sf_info
 STORAGE: sf_radius sf_origin
 STORAGE: sf_coordinate_descriptors
-STORAGE: sf_coordinate_estimators
 STORAGE: sf_shape_descriptors
-STORAGE: sf_minreflevel
-STORAGE: sf_maxreflevel
 
 
-
-SCHEDULE SphericalSurface_SetupRes AT basegrid BEFORE SphericalSurface_Setup AFTER SpatialCoordinates AFTER CorrectCoordinates
-{
-  LANG: C
-  OPTIONS: global loop-local
-  WRITES: SphericalSurface::sf_coordinate_estimators(everywhere)
-  WRITES: SphericalSurface::sf_minreflevel(everywhere)
-  WRITES: SphericalSurface::sf_maxreflevel(everywhere)
-} "Set surface resolution automatically"
 
 SCHEDULE SphericalSurface_Setup AT basegrid
 {
   LANG: C
   OPTIONS: global
-  READS: SphericalSurface::sf_coordinate_estimators
-  READS: SphericalSurface::sf_minreflevel
-  READS: SphericalSurface::sf_maxreflevel
   WRITES: SphericalSurface::sf_shape_descriptors(everywhere)
   WRITES: SphericalSurface::sf_coordinate_descriptors(everywhere)
   WRITES: SphericalSurface::sf_active(everywhere)
