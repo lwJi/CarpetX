@@ -1,0 +1,50 @@
+IMPLEMENTS: SphericalSurface
+
+INCLUDES HEADER: sphericalsurface.hxx IN sphericalsurface.hxx
+
+USES INCLUDE HEADER: loop.hxx
+
+CCTK_INT \
+FUNCTION sf_IdFromName (CCTK_INT IN fallbackid, CCTK_POINTER_TO_CONST IN name)
+PROVIDES FUNCTION sf_IdFromName WITH SphericalSurface_IdFromName LANGUAGE C
+
+PUBLIC:
+
+CCTK_REAL sf_active[nsurfaces] TYPE=scalar "Nonzero when the surface holds a shape"
+
+CCTK_REAL sf_valid[nsurfaces] TYPE=scalar "Positive when a shape was stored this step, negative when one was searched for and not found, zero otherwise"
+
+CCTK_REAL sf_info[nsurfaces] TYPE=scalar
+{
+  sf_area
+
+  sf_mean_radius
+
+  sf_centroid_x sf_centroid_y sf_centroid_z
+
+  sf_quadrupole_xx sf_quadrupole_xy sf_quadrupole_xz
+  sf_quadrupole_yy sf_quadrupole_yz sf_quadrupole_zz
+
+  sf_min_radius sf_max_radius
+
+  sf_min_x sf_min_y sf_min_z sf_max_x sf_max_y sf_max_z
+} "Area, mean radius, centroid, quadrupole, radius range and bounding box of the shape, as its writer computed them"
+
+CCTK_REAL sf_radius[nsurfaces] TYPE=array DIM=2 SIZE=maxntheta,maxnphi DISTRIB=constant "Radius from sf_origin at point (i, j) of the angle grid, stored at i + maxntheta * j"
+
+CCTK_REAL sf_origin[nsurfaces] TYPE=scalar
+{
+  sf_origin_x sf_origin_y sf_origin_z
+} "Point the radius is measured from"
+
+CCTK_REAL sf_coordinate_descriptors[nsurfaces] TYPE=scalar
+{
+  sf_origin_theta sf_origin_phi
+  sf_delta_theta sf_delta_phi
+} "Angle of point 0 and angle step of the angle grid, set at start-up"
+
+CCTK_REAL sf_shape_descriptors[nsurfaces] TYPE=scalar
+{
+  sf_ntheta sf_nphi
+  sf_nghoststheta sf_nghostsphi
+} "Points in use and ghost points of the angle grid, set at start-up"

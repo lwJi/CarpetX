@@ -1,0 +1,86 @@
+
+STORAGE: sf_active
+STORAGE: sf_valid
+STORAGE: sf_info
+STORAGE: sf_radius sf_origin
+STORAGE: sf_coordinate_descriptors
+STORAGE: sf_shape_descriptors
+
+
+
+SCHEDULE SphericalSurface_Setup AT wragh
+{
+  LANG: C
+  OPTIONS: global
+  WRITES: SphericalSurface::sf_shape_descriptors(everywhere)
+  WRITES: SphericalSurface::sf_coordinate_descriptors(everywhere)
+  WRITES: SphericalSurface::sf_active(everywhere)
+  WRITES: SphericalSurface::sf_valid(everywhere)
+  WRITES: SphericalSurface::sf_info(everywhere)
+  WRITES: SphericalSurface::sf_origin(everywhere)
+  WRITES: SphericalSurface::sf_radius(everywhere)
+} "Set the angle grid of every surface from the parameters, and give every surface no shape"
+
+SCHEDULE SphericalSurface_Set AT basegrid BEFORE SphericalSurface_HasBeenSet
+{
+  LANG: C
+  OPTIONS: global
+  READS: SphericalSurface::sf_shape_descriptors
+  READS: SphericalSurface::sf_coordinate_descriptors
+  READS: SphericalSurface::sf_active
+  READS: SphericalSurface::sf_valid
+  READS: SphericalSurface::sf_info
+  READS: SphericalSurface::sf_origin
+  READS: SphericalSurface::sf_radius
+  WRITES: SphericalSurface::sf_active(everywhere)
+  WRITES: SphericalSurface::sf_valid(everywhere)
+  WRITES: SphericalSurface::sf_info(everywhere)
+  WRITES: SphericalSurface::sf_origin(everywhere)
+  WRITES: SphericalSurface::sf_radius(everywhere)
+} "Set surface radii to be used for initial setup in other thorns"
+
+SCHEDULE GROUP SphericalSurface_HasBeenSet AT basegrid
+{
+} "Set the spherical surfaces before this group, and use it afterwards"
+
+
+
+SCHEDULE SphericalSurface_Set AT poststep BEFORE SphericalSurface_HasBeenSet
+{
+  LANG: C
+  OPTIONS: global
+  READS: SphericalSurface::sf_shape_descriptors
+  READS: SphericalSurface::sf_coordinate_descriptors
+  READS: SphericalSurface::sf_active
+  READS: SphericalSurface::sf_valid
+  READS: SphericalSurface::sf_info
+  READS: SphericalSurface::sf_origin
+  READS: SphericalSurface::sf_radius
+  WRITES: SphericalSurface::sf_active(everywhere)
+  WRITES: SphericalSurface::sf_valid(everywhere)
+  WRITES: SphericalSurface::sf_info(everywhere)
+  WRITES: SphericalSurface::sf_origin(everywhere)
+  WRITES: SphericalSurface::sf_radius(everywhere)
+} "Set surface radii"
+
+SCHEDULE GROUP SphericalSurface_HasBeenSet AT poststep
+{
+} "Set the spherical surfaces before this group, and use it afterwards"
+
+
+
+SCHEDULE SphericalSurface_CheckState IN SphericalSurface_HasBeenSet
+{
+  LANG: C
+  OPTIONS: global
+  READS: SphericalSurface::sf_valid
+  READS: SphericalSurface::sf_active
+} "Test the state of the spherical surfaces"
+
+
+
+schedule SphericalSurface_ParamCheck AT ParamCheck
+{
+  LANG: C
+  OPTIONS: global
+} "Check that all surface names are unique"

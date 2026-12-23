@@ -1,0 +1,22 @@
+ActiveThorns = "
+    CarpetX
+    IOUtil
+    SphericalSurface
+"
+
+Cactus::cctk_show_schedule = no
+Cactus::presync_mode = "mixed-error"
+
+Cactus::cctk_itlast = 0
+
+CarpetX::ncells_x = 8
+CarpetX::ncells_y = 8
+CarpetX::ncells_z = 8
+
+SphericalSurface::nsurfaces = 1
+SphericalSurface::auto_res[0] = yes
+
+IO::out_dir = $parfile
+IO::parfile_write = no
+
+CarpetX::out_metadata = no

@@ -1,0 +1,125 @@
+
+RESTRICTED:
+
+
+CCTK_INT nsurfaces "Number of surfaces" STEERABLE=recover
+{
+  0:42 :: ""
+} 0
+
+CCTK_STRING name[42] "User friendly name of spherical surface" STEERABLE=always
+{
+  ""   :: "none set"
+  ".*" :: "any string"
+} ""
+
+
+BOOLEAN verbose "Shall I be verbose?"
+{
+} no
+
+
+
+
+CCTK_INT maxntheta "Maximum number of grid points in the theta direction" STEERABLE=RECOVER
+{
+  0:* :: ""
+} 19
+
+CCTK_INT maxnphi "Maximum number of grid points in the phi direction" STEERABLE=RECOVER
+{
+  0:* :: ""
+} 38
+
+
+CCTK_INT ntheta[42] "Number of grid points in the theta direction"
+{
+  0:* :: "must be at least 3*nghoststheta"
+} 19
+
+CCTK_INT nphi[42] "Number of grid points in the phi direction"
+{
+  0:* :: "must be at least 3*nghostsphi"
+} 38
+
+
+
+CCTK_INT nghoststheta[42] "Number of ghost zones in the theta direction"
+{
+  0:* :: ""
+} 2
+
+CCTK_INT nghostsphi[42] "Number of ghost zones in the phi direction"
+{
+  0:* :: ""
+} 2
+
+
+
+BOOLEAN symmetric_x[42] "Reflection symmetry in the x direction"
+{
+} no
+
+BOOLEAN symmetric_y[42] "Reflection symmetry in the y direction"
+{
+} no
+
+BOOLEAN symmetric_z[42] "Reflection symmetry in the z direction"
+{
+} no
+
+
+
+PRIVATE:
+
+
+
+
+
+
+CCTK_REAL origin_x[42] "Origin for surface" STEERABLE=always
+{
+  * :: "origin"
+} 0.0
+
+CCTK_REAL origin_y[42] "Origin for surface" STEERABLE=always
+{
+  * :: "origin"
+} 0.0
+
+CCTK_REAL origin_z[42] "Origin for surface" STEERABLE=always
+{
+  * :: "origin"
+} 0.0
+
+
+
+BOOLEAN set_spherical[42] "Place surface at a certain radius" STEERABLE=always
+{
+} no
+
+CCTK_REAL radius[42] "Radius for surface" STEERABLE=always
+{
+  * :: "radius"
+} 0.0
+
+
+
+BOOLEAN set_elliptic[42] "Place surface at a certain radius" STEERABLE=always
+{
+} no
+
+CCTK_REAL radius_x[42] "Radius for surface" STEERABLE=always
+{
+  * :: "radius"
+} 0.0
+
+CCTK_REAL radius_y[42] "Radius for surface" STEERABLE=always
+{
+  * :: "radius"
+} 0.0
+
+CCTK_REAL radius_z[42] "Radius for surface" STEERABLE=always
+{
+  * :: "radius"
+} 0.0

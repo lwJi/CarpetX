@@ -1,0 +1,5 @@
+
+SRCS = check.cxx set.cxx setup.cxx
+
+SUBDIRS = 
+

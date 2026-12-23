@@ -1,0 +1,6 @@
+IMPLEMENTS: TestSphericalSurface
+
+INHERITS: SphericalSurface
+
+USES INCLUDE HEADER: loop.hxx
+USES INCLUDE HEADER: sphericalsurface.hxx
