@@ -1,0 +1,17 @@
+SCHEDULE TestSphericalSurface_Store AT poststep AFTER SphericalSurface_Set BEFORE SphericalSurface_HasBeenSet
+{
+  LANG: C
+  OPTIONS: global
+  READS: SphericalSurface::sf_shape_descriptors
+  READS: SphericalSurface::sf_coordinate_descriptors
+  READS: SphericalSurface::sf_active
+  READS: SphericalSurface::sf_valid
+  READS: SphericalSurface::sf_info
+  READS: SphericalSurface::sf_origin
+  READS: SphericalSurface::sf_radius
+  WRITES: SphericalSurface::sf_active(everywhere)
+  WRITES: SphericalSurface::sf_valid(everywhere)
+  WRITES: SphericalSurface::sf_info(everywhere)
+  WRITES: SphericalSurface::sf_origin(everywhere)
+  WRITES: SphericalSurface::sf_radius(everywhere)
+} "Store an ellipsoid in a surface at iteration 0, and only sf_valid = 0 at every later step"

@@ -1,0 +1,3 @@
+SRCS = store.cxx
+
+SUBDIRS =

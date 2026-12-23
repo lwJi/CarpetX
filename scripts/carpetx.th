@@ -247,6 +247,7 @@ CarpetX/TestPersistentGroups
 CarpetX/TestProlongate
 CarpetX/TestRestrictTags
 CarpetX/TestSharedPoints
+CarpetX/TestSphericalSurface
 CarpetX/TestStorageKeyword
 CarpetX/TestSubcycleStepping
 CarpetX/TestSubcyclingCC

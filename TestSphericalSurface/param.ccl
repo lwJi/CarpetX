@@ -1,0 +1,40 @@
+CCTK_INT stored_surface "Surface the shape is stored in"
+{
+  0:41 :: ""
+} 0
+
+CCTK_REAL stored_radius_x "Radius in x of the ellipsoid that is stored"
+{
+  (0:* :: ""
+} 1.0
+
+CCTK_REAL stored_radius_y "Radius in y of the ellipsoid that is stored"
+{
+  (0:* :: ""
+} 1.0
+
+CCTK_REAL stored_radius_z "Radius in z of the ellipsoid that is stored"
+{
+  (0:* :: ""
+} 1.0
+
+CCTK_REAL stored_origin_x "x coordinate of the origin that is stored"
+{
+  *:* :: ""
+} 0.0
+
+CCTK_REAL stored_origin_y "y coordinate of the origin that is stored"
+{
+  *:* :: ""
+} 0.0
+
+CCTK_REAL stored_origin_z "z coordinate of the origin that is stored"
+{
+  *:* :: ""
+} 0.0
+
+SHARES: SphericalSurface
+
+USES CCTK_INT nsurfaces
+USES CCTK_INT maxntheta
+USES CCTK_INT maxnphi
