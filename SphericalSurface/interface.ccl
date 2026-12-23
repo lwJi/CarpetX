@@ -32,6 +32,11 @@ CCTK_REAL sf_info[nsurfaces] TYPE=scalar
 
 CCTK_REAL sf_radius[nsurfaces] TYPE=array DIM=2 SIZE=maxntheta,maxnphi DISTRIB=constant "Radius from sf_origin at point (i, j) of the angle grid, stored at i + maxntheta * j"
 
+CCTK_REAL sf_radius_range[nsurfaces] TYPE=scalar TAGS='checkpoint="no"'
+{
+  sf_grid_min_radius sf_grid_max_radius
+} "Smallest and largest sf_radius over the interior points, measured in SphericalSurface_HasBeenSet"
+
 CCTK_REAL sf_origin[nsurfaces] TYPE=scalar
 {
   sf_origin_x sf_origin_y sf_origin_z

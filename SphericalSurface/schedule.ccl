@@ -3,6 +3,7 @@ STORAGE: sf_active
 STORAGE: sf_valid
 STORAGE: sf_info
 STORAGE: sf_radius sf_origin
+STORAGE: sf_radius_range
 STORAGE: sf_coordinate_descriptors
 STORAGE: sf_shape_descriptors
 
@@ -67,6 +68,10 @@ SCHEDULE GROUP SphericalSurface_HasBeenSet AT poststep
 {
 } "Set the spherical surfaces before this group, and use it afterwards"
 
+SCHEDULE GROUP SphericalSurface_HasBeenSet AT post_recover_variables
+{
+} "Set the spherical surfaces before this group, and use it afterwards"
+
 
 
 SCHEDULE SphericalSurface_CheckState IN SphericalSurface_HasBeenSet
@@ -76,6 +81,16 @@ SCHEDULE SphericalSurface_CheckState IN SphericalSurface_HasBeenSet
   READS: SphericalSurface::sf_valid
   READS: SphericalSurface::sf_active
 } "Test the state of the spherical surfaces"
+
+SCHEDULE SphericalSurface_MeasureRadiusRange IN SphericalSurface_HasBeenSet
+{
+  LANG: C
+  OPTIONS: global
+  READS: SphericalSurface::sf_active
+  READS: SphericalSurface::sf_shape_descriptors
+  READS: SphericalSurface::sf_radius
+  WRITES: SphericalSurface::sf_radius_range(everywhere)
+} "Measure the smallest and largest radius of each surface"
 
 
 
