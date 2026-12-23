@@ -247,6 +247,8 @@ void for_each_buffer(const checkpoint_record_t &record,
   for (const GHExt::GroupRecord &group : selection.records()) {
     if (group.kind == group_kind::grid_function)
       continue;
+    if (group.numvars == 0)
+      continue;
     assert(!has_ghosts(ext.record(group.groupindex).array().nghostzones));
     visitor.array(group);
   }
