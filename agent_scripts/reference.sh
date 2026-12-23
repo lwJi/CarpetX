@@ -54,10 +54,7 @@ case "${1:-}" in
   "") usage >&2; exit 1 ;;
 esac
 
-if [ -z "${CACTUSX:-}" ]; then
-  echo "✗ missing required env var: CACTUSX (the Cactus tree with this repo symlinked at arrangements/CarpetX)" >&2
-  exit 1
-fi
+. "$(dirname "${BASH_SOURCE[0]}")/cactus-tree.sh" || exit 1
 if [ ! -x "$CACTUSX/exe/cactus_carpetx" ]; then
   echo "✗ missing executable: $CACTUSX/exe/cactus_carpetx (run ./agent_scripts/build.sh)" >&2
   exit 1
@@ -75,6 +72,10 @@ thorn="$(basename "$(dirname "$testdir")")"
 name="$(basename "$parfile" .par)"
 if [ "$(basename "$testdir")" != test ] || [ "$name.par" != "$(basename "$parfile")" ]; then
   echo "✗ expected <Thorn>/test/<name>.par, got $1" >&2
+  exit 1
+fi
+if ! [[ "$testdir" -ef "$repo/$thorn/test" ]]; then
+  echo "✗ parfile does not belong to checkout $repo: $1" >&2
   exit 1
 fi
 

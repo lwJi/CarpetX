@@ -19,6 +19,10 @@ CarpetX's own sources are layers, one directory each under `CarpetX/src/`, and a
 
 An incremental build takes ~30 s and the testsuite ~1 min, but a from-clean build takes ~5 min — give `build.sh` a 10-minute timeout. `./agent_scripts/reference.sh --help` says how to make the reference output for a new test. The CI matrix is in `.github/workflows/ci.yml`.
 
+### In a git worktree
+
+The same scripts work unchanged in a git worktree of this repo. `$CACTUSX/arrangements/CarpetX` is the main checkout, so a worktree gets a Cactus tree of its own, `.cactus/<platform>/Cactus` inside the worktree, which `agent_scripts/cactus-tree.sh` makes on the first run; git ignores it, and it goes when the worktree is removed. Its `arrangements/CarpetX` is a symlink back to the worktree, so do not follow symlinks when searching one. Its first `build.sh` compiles from scratch (give it the 10-minute timeout), and prints the executable it built, which is in that tree. After `git worktree move`, or with another `CACTUSX`, the scripts refuse the old build and print the directory to delete. Run a worktree's own `agent_scripts/`, never the main checkout's: a script builds and tests the checkout it is in.
+
 ### Inside an sbx sandbox
 
 The same scripts work unchanged inside a Docker Sandboxes (sbx) microVM created from the committed template (recipe and full instructions: `agent_scripts/sandbox/README.md`). Run `agent_scripts/sandbox/setup.sh` once per sandbox (~30 s) before the first build. The first in-sandbox `build.sh` configures and compiles from scratch (~13 min — give it a 30-minute timeout); the named sandbox persists the build across stop/start, so later builds are incremental (~10 s) and the testsuite takes ~25 s.
