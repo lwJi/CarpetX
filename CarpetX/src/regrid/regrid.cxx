@@ -108,7 +108,7 @@ void CactusAmrCore::ErrorEst(const int lev, amrex::TagBoxArray &tags,
                                        .where = make_valid_int(),
                                        .event = "ErrorEst"});
 #ifdef AMREX_USE_GPU
-  if (!verbose) {
+  if (probe_device_tagging && !verbose) {
     const auto &errors = groupdata.timelevel(tl).mfab();
     const CCTK_REAL threshold = regrid_error_threshold;
     for (amrex::MFIter mfi(errors); mfi.isValid(); ++mfi) {

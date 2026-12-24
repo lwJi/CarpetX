@@ -385,6 +385,34 @@ BOOLEAN reuse_finest_halos "Keep valid same-level RK halos on the finest interna
 {
 } no
 
+BOOLEAN probe_prolongate_direct "PROBE, not for merging: with no, ghost bands are not prolongated straight into the destination's ghosts"
+{
+} yes
+
+BOOLEAN probe_fill_rk4_vc5 "PROBE, not for merging: with no, the RK4 dense output and the prolongation are not done in one kernel"
+{
+} yes
+
+BOOLEAN probe_vc5_passes "PROBE, not for merging: with no, the order-5 vertex prolongation is not done as three one-dimensional passes"
+{
+} yes
+
+BOOLEAN probe_drop_stage_sync "PROBE, not for merging: with no, a SYNC inside a stage traversal is not dropped when all ghosts are valid"
+{
+} yes
+
+BOOLEAN probe_interpolate_small "PROBE, not for merging: with no, a small interpolation request takes the regular path"
+{
+} yes
+
+BOOLEAN probe_device_gather "PROBE, not for merging: with no, interpolation requests of 128 points or more are not gathered on the device"
+{
+} yes
+
+BOOLEAN probe_device_tagging "PROBE, not for merging: with no, ErrorEst sets its tags on the host"
+{
+} yes
+
 BOOLEAN rechop_on_recovery "Re-chop and load-balance the grid to the current max_grid_size / node count when recovering from a checkpoint (openPMD only)" STEERABLE=recover
 {
 } no

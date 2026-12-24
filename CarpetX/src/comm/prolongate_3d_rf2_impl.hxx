@@ -1384,7 +1384,7 @@ void prolongate_3d_rf2<
                 INTPI == POLY && INTPJ == POLY && INTPK == POLY &&
                 ORDERI == 5 && ORDERJ == 5 && ORDERK == 5 && FB == FB_NONE) {
     const auto work = CoarseBox(target_region, 2);
-    if (ncomp >= 4 && crsebox.contains(work)) {
+    if (probe_vc5_passes && ncomp >= 4 && crsebox.contains(work)) {
       const auto band =
           target_region.length(2) < target_region.length(0) &&
                   target_region.length(2) < target_region.length(1)

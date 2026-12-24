@@ -3,6 +3,9 @@
 #include "comm/boundary_conditions_inside.hxx"
 #include "comm/prolongate_3d_rf2_inside.hxx"
 
+#include <cctk.h>
+#include <cctk_Parameters.h>
+
 #include <cassert>
 #include <memory>
 #include <utility>
@@ -58,9 +61,11 @@ bool prolongate_direct(const GHExt::PatchData::LevelData::GroupData &groupdata,
                        MultiFab &mfab, MultiFab &crse_patch,
                        const BoxArray &boxes, const DistributionMapping &owners,
                        const Geometry &fgeom, const Geometry &cgeom) {
+  DECLARE_CCTK_PARAMETERS;
   Interpolater *const mapper = interpolator_of(groupdata.record);
   const int nranks = ParallelDescriptor::NProcs();
-  if (int(mfab.size()) != nranks || mapper != prolongate_ddf_3d_rf2.at(5)[0] ||
+  if (!probe_prolongate_direct || int(mfab.size()) != nranks ||
+      mapper != prolongate_ddf_3d_rf2.at(5)[0] ||
       !convert(cgeom.Domain(), mfab.ixType())
            .contains(crse_patch.boxArray().minimalBox()))
     return false;

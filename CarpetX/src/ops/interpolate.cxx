@@ -49,6 +49,9 @@ bool cubic_samples(const Particle *const points,
                    const amrex::Array4<const CCTK_REAL> field, const int comp,
                    const vect<CCTK_REAL, 3> x0, const vect<CCTK_REAL, 3> dx,
                    const vect<int, 3> shape, std::vector<CCTK_REAL> &result) {
+  DECLARE_CCTK_PARAMETERS;
+  if (!probe_device_gather)
+    return false;
   const int np = int(result.size());
   const auto lo = amrex::lbound(field);
   const amrex::Box box(amrex::IntVect(0, 0, 0), amrex::IntVect(np-1, 0, 0));
@@ -390,7 +393,8 @@ bool interpolate_small(const cGH *cctkGH, int npoints, const CCTK_REAL *x,
   assert(in_global_mode(cctkGH));
   const GHExt &ext = driver();
   static const bool multipatch = CCTK_IsFunctionAliased("MultiPatch_GlobalToLocal2");
-  if (multipatch || ext.num_patches() != 1 || interpolation_order != 3 ||
+  if (!probe_interpolate_small || multipatch || ext.num_patches() != 1 ||
+      interpolation_order != 3 ||
       reflection_x || reflection_y || reflection_z || reflection_upper_x ||
       reflection_upper_y || reflection_upper_z)
     return false;

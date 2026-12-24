@@ -214,7 +214,8 @@ static void SyncGroupsSubcycling(window_t window,
 
   // An integrator can finish the last same-level exchange along with
   // dense output. Only elide an entire SYNC within the stage traversal.
-  if (ext.shown_stage() && window.level_bounds().min > 0) {
+  if (probe_drop_stage_sync && ext.shown_stage() &&
+      window.level_bounds().min > 0) {
     std::erase_if(groups, [&](const gi_t gi) {
       if (!group_is_integrated(gi))
         return false;

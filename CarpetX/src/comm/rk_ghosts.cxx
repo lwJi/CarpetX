@@ -129,7 +129,8 @@ bool fill_rk4_vc5(amrex::MultiFab &dst, const amrex::MultiFab &fine,
                   const rk_sources_t::sources_t src,
                   const std::array<CCTK_REAL, 4> &weights,
                   const amrex::Geometry &cgeom) {
-  if (dst.local_size() != 1 ||
+  DECLARE_CCTK_PARAMETERS;
+  if (!probe_fill_rk4_vc5 || dst.local_size() != 1 ||
       !amrex::convert(cgeom.Domain(), dst.ixType())
            .contains(src.old.boxArray().minimalBox()))
     return false;
