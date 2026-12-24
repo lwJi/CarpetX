@@ -27,6 +27,10 @@ void task_manager::run_tasks() {
   const std::size_t ntasks = tasks.size();
   if (ntasks == 0)
     return;
+  if (ntasks == 1) {
+    run_tasks_serially();
+    return;
+  }
 #pragma omp parallel for schedule(dynamic)
   for (std::size_t n = 0; n < ntasks; ++n)
     tasks[n]();

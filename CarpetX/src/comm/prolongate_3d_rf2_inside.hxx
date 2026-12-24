@@ -180,6 +180,15 @@ extern const std::map<int, std::array<amrex::Interpolater *, 8> >
 
 amrex::Interpolater *interpolator_of(const GHExt::GroupRecord &record);
 
+#if defined(AMREX_USE_GPU) && !defined(CCTK_DEBUG)
+bool prolongate_spatial_vc5(const amrex::FArrayBox &src, amrex::FArrayBox &dst,
+                            const amrex::Box &band);
+void prolongate_rk4_vc5(const amrex::FArrayBox &old,
+                         const std::array<const CCTK_REAL *, 4> &slopes,
+                         const std::array<CCTK_REAL, 4> &weights,
+                         amrex::FArrayBox &dst, const amrex::Box &band);
+#endif
+
 } // namespace CarpetX
 
 #endif

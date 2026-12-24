@@ -15,6 +15,7 @@
 
 #include <cassert>
 #include <map>
+#include <optional>
 #include <set>
 #include <string>
 #include <tuple>
@@ -22,6 +23,59 @@
 #include <vector>
 
 namespace CarpetX {
+
+namespace {
+struct scheduled_access_t {
+  clause_t first;
+  valid_t need;
+  std::optional<vi_t> component;
+};
+
+struct scheduled_accesses_t {
+  std::vector<clause_t> reads, writes, invalids;
+  std::set<gi_t> touched;
+  std::vector<scheduled_access_t> inputs, outputs;
+
+  explicit scheduled_accesses_t(const cFunctionData *attr)
+      : reads(decode_clauses(attr, rdwr_t::read)),
+        writes(decode_clauses(attr, rdwr_t::write)),
+        invalids(decode_clauses(attr, rdwr_t::invalid)) {
+    const auto key = [](clause_t cl) {
+      cl.valid = valid_t();
+      return cl;
+    };
+    std::map<clause_t, valid_t> needs;
+    for (const auto &cl : reads) {
+      assert(!needs.count(key(cl)));
+      needs[key(cl)] = cl.valid;
+    }
+    const auto collect = [&](const std::vector<clause_t> &clauses,
+                             std::vector<scheduled_access_t> &result) {
+      for (std::size_t i = 0; i < clauses.size();) {
+        const auto &cl = clauses[i];
+        touched.insert(cl.gi);
+        const auto need = needs[key(cl)];
+        const int count = CCTK_NumVarsInGroupI(cl.gi.index());
+        bool all = count > 1 && cl.vi.index() == 0 && i + count <= clauses.size()
+                   && CCTK_GroupTypeI(cl.gi.index()) == CCTK_GF;
+        for (int v = 1; all && v < count; ++v) {
+          const auto &part = clauses[i + v];
+          all = part.gi == cl.gi && part.tl == cl.tl && part.vi.index() == v &&
+                part.valid == cl.valid && needs[key(part)] == need;
+        }
+        result.push_back({cl, need, cl.vi});
+        if (all)
+          result.back().component.reset();
+        i += all ? count : 1;
+      }
+    };
+    collect(reads, inputs);
+    collect(writes, outputs);
+    for (int n = 0; n < attr->n_SyncGroups; ++n)
+      touched.insert(gi_t{attr->SyncGroups[n]});
+  }
+};
+} // namespace
 
 int CallFunction(void *function, cFunctionData *restrict attribute,
                  void *data) {
@@ -78,11 +132,13 @@ int CallFunction(void *function, cFunctionData *restrict attribute,
       check_storage_clauses(attribute);
   }
 
+  static thread_local std::map<const cFunctionData *, scheduled_accesses_t> plans;
+  const cFunctionData *const key = attribute;
+  const auto &plan = plans.try_emplace(key, key).first->second;
+
   if (CCTK_EQUALS(presync_mode, "presync-only")) {
-    const std::vector<clause_t> &reads =
-        decode_clauses(attribute, rdwr_t::read);
     std::set<gi_t> sync_set;
-    for (const auto &rd : reads) {
+    for (const auto &rd : plan.reads) {
       if (CCTK_GroupTypeI(rd.gi.index()) == CCTK_GF) {
 
         loop_serially(window, [&](const auto &restrict leveldata) {
@@ -102,13 +158,7 @@ int CallFunction(void *function, cFunctionData *restrict attribute,
   }
 
   {
-    std::set<gi_t> touched;
-    for (const rdwr_t rdwr : {rdwr_t::read, rdwr_t::write})
-      for (const auto &clause : decode_clauses(attribute, rdwr))
-        touched.insert(clause.gi);
-    for (int n = 0; n < attribute->n_SyncGroups; ++n)
-      touched.insert(gi_t{attribute->SyncGroups[n]});
-    for (const gi_t gi : touched) {
+    for (const gi_t gi : plan.touched) {
       const auto &group = driver().record(gi);
       if (group.kind != group_kind::grid_function || !group.has_storage())
         continue;
@@ -130,14 +180,13 @@ int CallFunction(void *function, cFunctionData *restrict attribute,
   }
 
   {
-    const std::vector<clause_t> &reads =
-        decode_clauses(attribute, rdwr_t::read);
-    for (const auto &rd : reads) {
+    for (const auto &access : plan.inputs) {
+      const auto &rd = access.first;
       if (!driver().record(rd.gi).has_storage())
         continue;
       const require_spec_t spec{.gi = rd.gi,
                                 .tl = rd.tl,
-                                .vi = rd.vi,
+                                .vi = access.component,
                                 .where = rd.valid,
                                 .event = event + " checking input"};
       if (CCTK_GroupTypeI(rd.gi.index()) == CCTK_GF)
@@ -150,34 +199,20 @@ int CallFunction(void *function, cFunctionData *restrict attribute,
   std::vector<write_scope_t> write_scopes;
   std::vector<array_write_scope_t> array_write_scopes;
   {
-    std::map<clause_t, valid_t> isread;
-    const std::vector<clause_t> &reads =
-        decode_clauses(attribute, rdwr_t::read);
-    for (const auto &rd : reads) {
-      clause_t cl = rd;
-      cl.valid = valid_t();
-      assert(isread.count(cl) == 0);
-      isread[cl] = rd.valid;
-    }
-    const std::vector<clause_t> &writes =
-        decode_clauses(attribute, rdwr_t::write);
-    for (const auto &wr : writes) {
+    write_scopes.reserve(plan.outputs.size());
+    for (const auto &access : plan.outputs) {
+      const auto &wr = access.first;
       const GHExt::GroupRecord &record = driver().record(wr.gi);
       if (!record.has_storage())
         continue;
       if (!record.timelevels().contains(wr.tl))
         CCTK_VERROR("Accessing non-existent timelevel %d of variable %s",
                     wr.tl.index(), CCTK_FullVarName(record.var(wr.vi).index()));
-      clause_t cl = wr;
-      cl.valid = valid_t();
-      valid_t need;
-      if (isread.count(cl) > 0)
-        need = isread[cl];
       const write_spec_t spec{.gi = wr.gi,
                               .tl = wr.tl,
-                              .vi = wr.vi,
+                              .vi = access.component,
                               .fills = wr.valid,
-                              .keeps = ~(wr.valid & ~need),
+                              .keeps = ~(wr.valid & ~access.need),
                               .event = event};
       if (CCTK_GroupTypeI(wr.gi.index()) == CCTK_GF)
         write_scopes.push_back(open_write(window, spec));
@@ -188,8 +223,7 @@ int CallFunction(void *function, cFunctionData *restrict attribute,
 
   checksums_t checksums;
   if (poison_undefined_values) {
-    const std::vector<clause_t> &writes =
-        decode_clauses(attribute, rdwr_t::write);
+    const std::vector<clause_t> &writes = plan.writes;
     const int numgroups = CCTK_NumGroups();
     std::vector<std::vector<std::vector<valid_t> > > gfs(numgroups);
     for (const gi_t gi : index_range<gi_t>(gi_t{0}, gi_t{numgroups})) {
@@ -243,9 +277,7 @@ int CallFunction(void *function, cFunctionData *restrict attribute,
   array_write_scopes.clear();
 
   {
-    const std::vector<clause_t> &invalids =
-        decode_clauses(attribute, rdwr_t::invalid);
-    for (const auto &inv : invalids) {
+    for (const auto &inv : plan.invalids) {
       const invalidate_spec_t spec{.gi = inv.gi,
                                    .tl = inv.tl,
                                    .vi = inv.vi,

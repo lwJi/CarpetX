@@ -6,6 +6,7 @@
 #include <cassert>
 #include <memory>
 #include <utility>
+#include <vector>
 
 #include <AMReX_BCRec.H>
 #include <AMReX_FillPatchUtil.H>
@@ -48,6 +49,42 @@ bcrecs_of(const GHExt::PatchData::LevelData::GroupData &groupdata) {
   }
   return Vector<BCRec>(groupdata.record.numvars, bcrec);
 }
+
+#if defined(AMREX_USE_GPU) && !defined(CCTK_DEBUG)
+// Decide from replicated metadata: all ranks must agree whether to
+// allocate the fine patch MultiFab. With a single destination per rank
+// each local band can be interpolated directly into that fab's ghosts.
+bool prolongate_direct(const GHExt::PatchData::LevelData::GroupData &groupdata,
+                       MultiFab &mfab, MultiFab &crse_patch,
+                       const BoxArray &boxes, const DistributionMapping &owners,
+                       const Geometry &fgeom, const Geometry &cgeom) {
+  Interpolater *const mapper = interpolator_of(groupdata.record);
+  const int nranks = ParallelDescriptor::NProcs();
+  if (int(mfab.size()) != nranks || mapper != prolongate_ddf_3d_rf2.at(5)[0] ||
+      !convert(cgeom.Domain(), mfab.ixType())
+           .contains(crse_patch.boxArray().minimalBox()))
+    return false;
+  std::vector<bool> used(nranks, false);
+  for (int b = 0; b < nranks; ++b) {
+    const int owner = mfab.DistributionMap()[b];
+    if (owner < 0 || owner >= nranks || used[owner])
+      return false;
+    used[owner] = true;
+  }
+  const int rank = ParallelDescriptor::MyProc();
+  const auto bcrecs = bcrecs_of(groupdata);
+  for (MFIter mfi(mfab); mfi.isValid(); ++mfi)
+    for (const auto &[b, region] : boxes.intersections(mfi.fabbox())) {
+      if (owners[b] != rank)
+        continue;
+      if (!prolongate_spatial_vc5(crse_patch[b], mfab[mfi], region))
+        mapper->interp(crse_patch[b], 0, mfab[mfi], 0, mfab.nComp(), region,
+                       IntVect{2, 2, 2}, cgeom, fgeom, bcrecs, 0, 0,
+                       RunOn::Device);
+    }
+  return true;
+}
+#endif
 } // namespace
 
 void FillPatch_Sync(task_manager &tasks2, MultiFab &mfab,
@@ -120,6 +157,13 @@ void FillPatch_Prolongate(
       crse_patch_old.reset();
     }
 
+#if defined(AMREX_USE_GPU) && !defined(CCTK_DEBUG)
+    if (prolongate_direct(groupdata, mfab, crse_patch, fine_boxes, owner,
+                          fgeom, cgeom)) {
+      crse_patch_ptr.reset();
+      return;
+    }
+#endif
     MultiFab fine_patch(fine_boxes, owner, ncomps, 0);
     Prolongate_WithinRank(groupdata, coarsegroupdata, mfab, crse_patch,
                           fine_patch, fgeom, cgeom);
@@ -181,6 +225,11 @@ void Prolongate_WithinRank(
     const GHExt::PatchData::LevelData::GroupData &coarsegroupdata,
     MultiFab &mfab, MultiFab &crse_patch, MultiFab &fine_patch,
     const Geometry &fgeom, const Geometry &cgeom) {
+#if defined(AMREX_USE_GPU) && !defined(CCTK_DEBUG)
+  if (prolongate_direct(groupdata, mfab, crse_patch, fine_patch.boxArray(),
+                        fine_patch.DistributionMap(), fgeom, cgeom))
+    return;
+#endif
   interpolate_to_fine_patch(groupdata, coarsegroupdata, mfab, crse_patch,
                             fine_patch, fgeom, cgeom);
   copy_within_rank(mfab, fine_patch);

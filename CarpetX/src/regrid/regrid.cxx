@@ -10,11 +10,16 @@
 
 #include <cctk_Parameters.h>
 
+#include <AMReX_ParallelDescriptor.H>
 #include <AMReX_TagBox.H>
 
+#include <algorithm>
 #include <cstddef>
 #include <memory>
+#include <numeric>
 #include <sstream>
+#include <utility>
+#include <vector>
 
 namespace CarpetX {
 
@@ -30,6 +35,43 @@ CactusAmrCore::CactusAmrCore(level_writer_t &levels, const patch_t patch,
       patch(patch), levels(levels) {}
 
 CactusAmrCore::~CactusAmrCore() {}
+
+amrex::DistributionMapping
+CactusAmrCore::MakeDistributionMap(const int lev, const amrex::BoxArray &ba) {
+  DECLARE_CCTK_PARAMETERS;
+  const amrex::DistributionMapping original(ba);
+  const int nranks = amrex::ParallelDescriptor::NProcs();
+  if (!align_parent_ranks || lev == 0 || nranks < 2 || nranks > 8)
+    return original;
+
+  const auto &parent = boxArray(lev - 1);
+  const auto &owners = DistributionMap(lev - 1);
+  std::vector<long long> overlap(nranks * nranks, 0);
+  for (int f = 0; f < int(ba.size()); ++f) {
+    const amrex::Box footprint = amrex::coarsen(ba[f], refRatio(lev - 1));
+    for (const auto &[c, shared] : parent.intersections(footprint))
+      overlap[original[f] * nranks + owners[c]] += shared.numPts();
+  }
+
+  std::vector<int> perm(nranks);
+  std::iota(perm.begin(), perm.end(), 0);
+  std::vector<int> best = perm;
+  long long best_score = -1;
+  do {
+    long long score = 0;
+    for (int r = 0; r < nranks; ++r)
+      score += overlap[r * nranks + perm[r]];
+    if (score > best_score) {
+      best_score = score;
+      best = perm;
+    }
+  } while (std::next_permutation(perm.begin(), perm.end()));
+
+  amrex::Vector<int> ranks(ba.size());
+  for (int f = 0; f < int(ba.size()); ++f)
+    ranks[f] = best[original[f]];
+  return amrex::DistributionMapping(std::move(ranks));
+}
 
 std::unique_ptr<amrex::AmrCore>
 make_cactus_amrcore(level_writer_t &levels, const patch_t patch,
@@ -65,6 +107,24 @@ void CactusAmrCore::ErrorEst(const int lev, amrex::TagBoxArray &tags,
                                        .vi = vi,
                                        .where = make_valid_int(),
                                        .event = "ErrorEst"});
+#ifdef AMREX_USE_GPU
+  if (!verbose) {
+    const auto &errors = groupdata.timelevel(tl).mfab();
+    const CCTK_REAL threshold = regrid_error_threshold;
+    for (amrex::MFIter mfi(errors); mfi.isValid(); ++mfi) {
+      const auto err = errors.const_array(mfi);
+      const auto tag = tags.array(mfi);
+      amrex::ParallelFor(
+          mfi.validbox(),
+          [=] AMREX_GPU_DEVICE(int i, int j, int k) noexcept {
+            tag(i, j, k) = err(i, j, k) >= threshold ? amrex::TagBox::SET
+                                                     : amrex::TagBox::CLEAR;
+          });
+    }
+    synchronize();
+    return;
+  }
+#endif
   std::size_t npoints_set = 0, npoints_clear = 0, npoints_total = 0;
   auto mfitinfo = amrex::MFItInfo().SetDynamic(true).EnableTiling();
 #pragma omp parallel

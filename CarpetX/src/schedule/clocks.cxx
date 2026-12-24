@@ -343,7 +343,9 @@ void FinalizeWindow(const window_t window, cGH *restrict const cctkGH,
     else
       Restrict(window, groups);
     ProlongateAfterRestriction(window);
+    in_postrestrict = true;
     CCTK_Traverse(cctkGH, "CCTK_POSTRESTRICT");
+    in_postrestrict = false;
   }
 }
 

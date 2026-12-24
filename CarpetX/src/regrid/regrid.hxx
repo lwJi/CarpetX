@@ -31,6 +31,9 @@ public:
 
   virtual ~CactusAmrCore() override;
 
+  amrex::DistributionMapping MakeDistributionMap(int lev,
+                                                  const amrex::BoxArray &ba);
+
   virtual void ErrorEst(int level, amrex::TagBoxArray &tags, amrex::Real time,
                         int ngrow) override;
   virtual void

@@ -22,6 +22,26 @@
 
 namespace Loop {
 
+#if defined(AMREX_USE_GPU) && defined(__CUDACC__) && !defined(CCTK_DEBUG)
+template <int NT> bool check_linear_blocks() {
+  const amrex::Box box(amrex::IntVect(0, 0, 0),
+                       amrex::IntVect(2*NT - 1, 1, 1));
+  amrex::FArrayBox probe(box, 1, amrex::The_Managed_Arena());
+  auto *const result = probe.dataPtr();
+  amrex::ParallelFor<NT>(
+      box, [=] AMREX_GPU_DEVICE(int i, int j, int k) noexcept {
+        const int q = i + 2*NT*(j + 2*k);
+        result[q] = int(blockDim.x) == NT && blockDim.y == 1 && blockDim.z == 1 &&
+                    int(threadIdx.x) == q % NT && int(blockIdx.x) == q / NT;
+      });
+  amrex::Gpu::streamSynchronize();
+  for (int q = 0; q < 8*NT; ++q)
+    if (result[q] != 1)
+      return false;
+  return true;
+}
+#endif
+
 // The struct GridDescBaseDevice is very similar to GridDescBase, except that it
 // requires AMReX include files, and thus "REQUIRES CarpetX" in the using
 // thorns' configuration.ccl file.

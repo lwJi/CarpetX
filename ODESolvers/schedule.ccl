@@ -155,6 +155,10 @@ SCHEDULE ODESolvers_CheckMethod AT CCTK_PARAMCHECK
   SCHEDULE GROUP ODESolvers_PostStep
   {
   } "Apply boundary conditions to state vector, and project if necessary"
+
+  SCHEDULE GROUP ODESolvers_PostStage
+  {
+  } "Project the synchronized intermediate state"
   
   SCHEDULE GROUP ODESolvers_RHS
   {
@@ -213,6 +217,12 @@ SCHEDULE ODESolvers_CheckMethod AT CCTK_PARAMCHECK
   SCHEDULE GROUP ODESolvers_RHS IN ODESolvers_CalledBySolve
   {
   } "Evaluate the RHS for of state vector everywhere on the grid"
+
+  if (use_poststage) {
+    SCHEDULE GROUP ODESolvers_PostStage IN ODESolvers_CalledBySolve AFTER ODESolvers_RHS BEFORE ODESolvers_PostStep
+    {
+    } "Project a synchronized intermediate state"
+  }
 
   SCHEDULE GROUP ODESolvers_PostStep IN ODESolvers_CalledBySolve AFTER ODESolvers_RHS
   {

@@ -15,6 +15,11 @@
 
 namespace CarpetX {
 
+bool interpolate_small(const cGH *cctkGH, int npoints, const CCTK_REAL *x,
+                       const CCTK_REAL *y, const CCTK_REAL *z, int nvars,
+                       const CCTK_INT *varinds, const CCTK_INT *operations,
+                       CCTK_POINTER results);
+
 class InterpolationSetup {
 private:
   using Container = amrex::ParticleContainer<3, 2>;

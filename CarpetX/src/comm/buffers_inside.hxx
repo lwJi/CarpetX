@@ -71,7 +71,8 @@ using sealed_coarse_fine_patches_t =
 class coarse_fine_patch_writer_t {
   coarse_fine_patch_writer_t() = default;
   friend void FillRKBoundary(level_t child, std::span<const gi_t> states,
-                             stage_t completed, const std::string &event);
+                             stage_t completed, const std::string &event,
+                             bool sync_fine_ghosts, bool sync_started);
 
 public:
   coarse_fine_patch_writer_t(const coarse_fine_patch_writer_t &) = delete;
@@ -90,9 +91,10 @@ using sealed_rk_sources_t = written_by<rk_sources_t, rk_source_writer_t>;
 class rk_source_writer_t {
   rk_source_writer_t() = default;
   friend void StoreRKOldState(level_t level, std::span<const gi_t> var_groups,
-                              tl_t tl);
+                              tl_t tl, task_manager *pending);
   friend void StoreRKStage(level_t level, std::span<const gi_t> var_groups,
-                           std::span<const gi_t> rhs_groups, stage_t stage);
+                           std::span<const gi_t> rhs_groups, stage_t stage,
+                           task_manager *pending);
   friend std::vector<restore_band_t>
   restore_bands(level_t level, gi_t gi, rat64 parent_step,
                 const checkpoint_read_t &reading);

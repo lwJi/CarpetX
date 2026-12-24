@@ -15,6 +15,18 @@ BOOLEAN verbose "Verbose output" STEERABLE=always
 {
 } "no"
 
+BOOLEAN use_poststage "On subcycled fine grids, synchronise in the RK boundary fill and traverse ODESolvers_PostStage instead of PostStep between stages. Requires intermediate RHSs to need only the projected state and step-invariant auxiliary fields."
+{
+} no
+
+BOOLEAN overlap_rhs_face "Offer an early RK4 halo exchange on internal boxes with one box per rank. Requires that the participating RHS producer supplies the final RHS on these boxes."
+{
+} no
+
+BOOLEAN rotate_rk_buffers "Retain the first RK4 state and slope and adopt received halos by rotating storage during overlapped exchange. Requires no persistent raw pointers to the integrated fields."
+{
+} no
+
 RESTRICTED:
 
 SHARES: Driver

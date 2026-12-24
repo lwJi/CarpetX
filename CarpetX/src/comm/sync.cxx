@@ -165,7 +165,33 @@ static void SyncGroupsLockstep(const window_t window,
                       boundary_label.c_str());
 }
 
-static void SyncGroupsSubcycling(const window_t window,
+thread_local bool in_postrestrict = false;
+
+// Restriction writes the interior of every level except the finest.
+// Aligned prolongation has refreshed only the coarse-fine ghosts there.
+// Use replicated geometry and validity, so all ranks make the same cut.
+static bool finest_halos_ready(const window_t window, const gi_t gi) {
+  if (driver().num_patches() != 1 ||
+      window.level_bounds().max - window.level_bounds().min < 2)
+    return false;
+  const level_t level = window.finest();
+  const auto &ld = driver().level(level);
+  if (level.child() || !integrator_owns_coarse_fine_ghosts(ld, gi))
+    return false;
+  const auto &g = ld.group(gi);
+  if (g.num_timelevels() != 1)
+    return false;
+  const auto &tl = g.timelevel(tl_t{0});
+  for (const vi_t vi : g.record.variables())
+    if (!tl.valid(vi).valid_all())
+      return false;
+  const auto &mf = tl.mfab();
+  const auto &geom = driver().patch(level.patch()).amrcore().Geom(level.index());
+  return amrex::convert(geom.Domain(), mf.ixType())
+      .contains(amrex::grow(mf.boxArray().minimalBox(), mf.nGrowVect()));
+}
+
+static void SyncGroupsSubcycling(window_t window,
                                  const std::span<const gi_t> groups0,
                                  const requested_sync_t &) {
   DECLARE_CCTK_PARAMETERS;
@@ -185,6 +211,29 @@ static void SyncGroupsSubcycling(const window_t window,
   sync_log_groups(label, groups0);
 
   std::vector<gi_t> groups = sync_filter_groups(groups0);
+
+  // An integrator can finish the last same-level exchange along with
+  // dense output. Only elide an entire SYNC within the stage traversal.
+  if (ext.shown_stage() && window.level_bounds().min > 0) {
+    std::erase_if(groups, [&](const gi_t gi) {
+      if (!group_is_integrated(gi))
+        return false;
+      bool ready = true;
+      loop_serially(window, [&](const auto &leveldata) {
+        const auto &g = leveldata.group(gi);
+        for (const tl_t tl : timelevels_t::all_but_oldest().range(g.record))
+          for (const vi_t vi : g.record.variables())
+            ready &= g.timelevel(tl).valid(vi).valid_all();
+      });
+      return ready;
+    });
+    if (groups.empty())
+      return;
+  }
+
+  if (reuse_finest_halos && in_postrestrict && groups.size() == 1 &&
+      finest_halos_ready(window, groups.front()))
+    window = window.narrow(window.level_bounds().min, window.level_bounds().max - 1);
 
   write_scopes_t scopes;
   for (const gi_t gi : groups) {

@@ -3,6 +3,7 @@
 #include "comm/coarse_fine_placement_inside.hxx"
 #include "config/stages.hxx"
 #include "util/refuse.hxx"
+#include "util/task_manager.hxx"
 #include <carpetx.hxx>
 
 #include <cctk.h>
@@ -36,8 +37,8 @@ each_band_once(const std::span<const band_copy_t> copies) {
   return true;
 }
 
-void copy_interiors_to_bands(const std::span<const band_copy_t> copies,
-                             const amrex::Periodicity &period) {
+void start_copy_interiors_to_bands(const std::span<const band_copy_t> copies,
+                                   const amrex::Periodicity &period) {
   assert(each_band_once(copies));
   for (const band_copy_t &copy : copies) {
     assert(copy.band.ixType() == copy.src.ixType());
@@ -45,8 +46,6 @@ void copy_interiors_to_bands(const std::span<const band_copy_t> copies,
     copy.band.ParallelCopy_nowait(copy.src, 0, 0, copy.band.nComp(),
                                   amrex::IntVect{0}, amrex::IntVect{0}, period);
   }
-  for (const band_copy_t &copy : copies)
-    copy.band.ParallelCopy_finish();
 }
 
 std::string describe_parent_step(const rat64 parent_step) {
@@ -76,29 +75,47 @@ rk_sources_t::rk_sources_t(const coarse_fine_layout_t &layout,
 
 void rk_sources_t::store_old(const std::span<const store_t> stores,
                              const amrex::Periodicity &period,
-                             const rat64 parent_step) {
+                             const rat64 parent_step,
+                             task_manager *const pending) {
   std::vector<band_copy_t> copies;
   copies.reserve(stores.size());
   for (const store_t &store : stores)
     copies.push_back({store.bands.old_source_, store.src});
-  copy_interiors_to_bands(copies, period);
+  start_copy_interiors_to_bands(copies, period);
   for (const store_t &store : stores) {
-    store.bands.parent_step_ = parent_step;
     store.bands.stages_stored_ = 0;
+    store.bands.parent_step_.reset();
+    const auto finish = [&bands = store.bands, parent_step]() {
+      bands.old_source_.ParallelCopy_finish();
+      bands.parent_step_ = parent_step;
+    };
+    if (pending)
+      pending->submit_serially(finish);
+    else
+      finish();
   }
 }
 
 void rk_sources_t::store_stage(const std::span<const store_t> stores,
                                const stage_t stage,
                                const amrex::Periodicity &period,
-                               const std::source_location site) {
+                               const std::source_location site,
+                               task_manager *const pending) {
   std::vector<band_copy_t> copies;
   copies.reserve(stores.size());
   for (const store_t &store : stores)
     copies.push_back({store.bands.next_stage_band(stage, site), store.src});
-  copy_interiors_to_bands(copies, period);
-  for (const store_t &store : stores)
-    ++store.bands.stages_stored_;
+  start_copy_interiors_to_bands(copies, period);
+  for (std::size_t i = 0; i < stores.size(); ++i) {
+    const auto finish = [&band = copies[i].band, &bands = stores[i].bands]() {
+      band.ParallelCopy_finish();
+      ++bands.stages_stored_;
+    };
+    if (pending)
+      pending->submit_serially(finish);
+    else
+      finish();
+  }
 }
 
 amrex::MultiFab &

@@ -20,6 +20,7 @@
 #include <sstream>
 #include <string>
 #include <type_traits>
+#include <unordered_set>
 #include <utility>
 #include <vector>
 
@@ -447,18 +448,35 @@ void check_valid_ga(const gi_t gi, const vi_t vi, const tl_t tl,
 std::function<std::string()> event_reason(const std::string &event,
                                           const char *const what,
                                           const int iteration) {
+  static std::mutex mutex;
+  static std::unordered_set<std::string> labels;
+  std::string key = event + what;
+  {
+    const std::lock_guard<std::mutex> lock(mutex);
+    auto it = labels.find(key);
+    if (it == labels.end() && labels.size() < 4096)
+      it = labels.insert(std::move(key)).first;
+    if (it != labels.end()) {
+      const std::string *const label = &*it;
+      return [label, iteration]() {
+        return *label + " (iteration " + std::to_string(iteration) + ")";
+      };
+    }
+  }
   const std::string text =
       event + what + " (iteration " + std::to_string(iteration) + ")";
   return [text]() { return text; };
 }
 
-std::vector<vi_t> variables_of(const gi_t gi, const std::optional<vi_t> vi) {
+index_range<vi_t> variables_of(const gi_t gi, const std::optional<vi_t> vi) {
   if (vi)
-    return {*vi};
-  std::vector<vi_t> vis;
-  for (const vi_t v : driver().record(gi).variables())
-    vis.push_back(v);
-  return vis;
+    return index_range<vi_t>{*vi, next_index(*vi)};
+  return driver().record(gi).variables();
+}
+
+bool checking_grid_values() {
+  DECLARE_CCTK_PARAMETERS;
+  return poison_undefined_values;
 }
 
 bool window_contains(const window_t window, const level_t level) {
@@ -498,19 +516,22 @@ write_scope_t::write_scope_t(const window_t window, write_spec_t spec,
     : window(window), spec(std::move(spec)), iteration(iteration),
       epoch(driver().epoch()), live(true) {
   const valid_t destroys = ~this->spec.keeps;
-  const auto not_filled =
-      event_reason(this->spec.event, " not filled", iteration);
-  const std::vector<vi_t> vis = variables_of(this->spec.gi, this->spec.vi);
+  std::function<std::string()> not_filled;
+  if (destroys.valid_any())
+    not_filled = event_reason(this->spec.event, " not filled", iteration);
+  const auto vis = variables_of(this->spec.gi, this->spec.vi);
   loop_serially(window, [&](const GHExt::PatchData::LevelData &leveldata) {
     GroupData::timelevel_t &timelevel = leveldata.group(this->spec.gi)
                                             .sealed_timelevel(this->spec.tl)
                                             .open(*this);
     ++timelevel.open_writes_;
-    for (const vi_t vi : vis)
-      timelevel.valid_.at(vi.index()).set_invalid(destroys, not_filled);
+    if (destroys.valid_any())
+      for (const vi_t vi : vis)
+        timelevel.valid_.at(vi.index()).set_invalid(destroys, not_filled);
   });
-  for (const vi_t vi : vis)
-    poison_invalid_gf(window, this->spec.gi, vi, this->spec.tl, destroys);
+  if (destroys.valid_any() && checking_grid_values())
+    for (const vi_t vi : vis)
+      poison_invalid_gf(window, this->spec.gi, vi, this->spec.tl, destroys);
 }
 
 write_scope_t::write_scope_t(write_scope_t &&other) noexcept
@@ -542,16 +563,22 @@ write_scope_t::~write_scope_t() {
                 "scope was open",
                 spec.event.c_str(), iteration,
                 driver().record(spec.gi).groupname.c_str(), spec.tl.index());
-  const auto msg = event_reason(spec.event, "", iteration);
-  const auto filled = event_reason(spec.event, " filled", iteration);
-  const std::vector<vi_t> vis = variables_of(spec.gi, spec.vi);
-  for (const vi_t vi : vis)
-    check_valid_gf(window, spec.gi, vi, spec.tl, spec.fills, msg);
+  const auto vis = variables_of(spec.gi, spec.vi);
+  std::function<std::string()> filled;
+  if (spec.fills.valid_any()) {
+    filled = event_reason(spec.event, " filled", iteration);
+    if (checking_grid_values()) {
+      const auto msg = event_reason(spec.event, "", iteration);
+      for (const vi_t vi : vis)
+        check_valid_gf(window, spec.gi, vi, spec.tl, spec.fills, msg);
+    }
+  }
   loop_serially(window, [&](const GHExt::PatchData::LevelData &leveldata) {
     GroupData::timelevel_t &timelevel =
         leveldata.group(spec.gi).sealed_timelevel(spec.tl).open(*this);
-    for (const vi_t vi : vis)
-      timelevel.valid_.at(vi.index()).set_valid(spec.fills, filled);
+    if (spec.fills.valid_any())
+      for (const vi_t vi : vis)
+        timelevel.valid_.at(vi.index()).set_valid(spec.fills, filled);
     --timelevel.open_writes_;
   });
 }
@@ -607,20 +634,23 @@ void write_scopes_t::close() {
 }
 
 void require(const window_t window, require_spec_t spec) {
-  const auto msg = event_reason(spec.event, "", current_iteration());
-  const std::vector<vi_t> vis = variables_of(spec.gi, spec.vi);
+  const std::function<std::string()> msg = [&spec]() {
+    return event_reason(spec.event, "", current_iteration())();
+  };
+  const auto vis = variables_of(spec.gi, spec.vi);
   loop_serially(window, [&](const GHExt::PatchData::LevelData &leveldata) {
     const GroupData &groupdata = leveldata.group(spec.gi);
     for (const vi_t vi : vis)
       error_if_invalid(groupdata, vi, spec.tl, spec.where, msg, spec.hint);
   });
-  for (const vi_t vi : vis)
-    check_valid_gf(window, spec.gi, vi, spec.tl, spec.where, msg);
+  if (checking_grid_values())
+    for (const vi_t vi : vis)
+      check_valid_gf(window, spec.gi, vi, spec.tl, spec.where, msg);
 }
 
 void warn(const window_t window, require_spec_t spec) {
   const auto msg = event_reason(spec.event, "", current_iteration());
-  const std::vector<vi_t> vis = variables_of(spec.gi, spec.vi);
+  const auto vis = variables_of(spec.gi, spec.vi);
   loop_serially(window, [&](const GHExt::PatchData::LevelData &leveldata) {
     const GroupData &groupdata = leveldata.group(spec.gi);
     for (const vi_t vi : vis)

@@ -17,6 +17,8 @@
 
 namespace CarpetX {
 
+class task_manager;
+
 struct fill_site_t {
   level_t level;
   gi_t gi;
@@ -32,10 +34,12 @@ public:
     const amrex::MultiFab &src;
   };
   static void store_old(std::span<const store_t> stores,
-                        const amrex::Periodicity &period, rat64 parent_step);
+                        const amrex::Periodicity &period, rat64 parent_step,
+                        task_manager *pending = nullptr);
   static void store_stage(std::span<const store_t> stores, stage_t stage,
                           const amrex::Periodicity &period,
-                          std::source_location site);
+                          std::source_location site,
+                          task_manager *pending = nullptr);
 
   struct sources_t {
     const amrex::MultiFab &old;

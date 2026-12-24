@@ -165,6 +165,14 @@ scratch_t::scratch_t(std::unique_ptr<impl> p) noexcept : p(std::move(p)) {}
 
 scratch_t::scratch_t(scratch_t &&) noexcept = default;
 
+void scratch_t::exchange(write_t &dst) {
+  const operation_scope_t op("CarpetX::scratch_t::exchange");
+  if (!p || !dst.p)
+    CCTK_ERROR("CarpetX::scratch_t::exchange: moved-from handle");
+  resolve_scratch(p->group, p->slot);
+  scratch_writer().exchange(p->group, p->slot, dst.p->scope);
+}
+
 amrex::MultiFab &scratch_t::mfab() & {
   const operation_scope_t op("CarpetX::scratch_t::mfab");
   if (!p)

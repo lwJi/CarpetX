@@ -8,6 +8,7 @@
 #include "comm/fillpatch_inside.hxx"
 #include "comm/integrator.hxx"
 #include "comm/integrator_inside.hxx"
+#include "comm/outer_boundary_inside.hxx"
 #include "comm/prolongate_3d_rf2_inside.hxx"
 #include "comm/substeps.hxx"
 #include "comm/substeps_inside.hxx"
@@ -27,6 +28,7 @@
 #include <AMReX_Interpolater.H>
 #include <AMReX_MFParallelFor.H> // amrex::ParallelFor(MF, IntVect, ncomp, F)
 #include <AMReX_MultiFab.H>
+#include <AMReX_ParallelDescriptor.H>
 #include <AMReX_Periodicity.H>
 
 #include <array>
@@ -103,6 +105,66 @@ constexpr rk_fine_stage_t rk_fine_stage(const rk_dense_output_method_t &method,
   return taylor;
 }
 
+#if defined(AMREX_USE_GPU) && !defined(CCTK_DEBUG)
+std::array<CCTK_REAL, 4> rk4_coefficients(const stage_t stage,
+                                          const CCTK_REAL x,
+                                          const CCTK_REAL dtc) {
+  constexpr auto method = rk_dense_output_method(rk_dense_output_t::rk4);
+  constexpr auto r = rk_substep_ratio;
+  constexpr auto k3_minus_k2 =
+      rk_fine_stage(method, 2).df_f - rk_fine_stage(method, 1).df_f;
+  const auto fine = rk_fine_stage(method, rk_stages(4).offset(stage));
+  const auto at = r * fine.f;
+  const auto att = r * r * fine.df_f;
+  const auto attt = r * r * r * fine.d2f_f_f;
+  const auto diff = r * r * r * (fine.df_df_f - fine.d2f_f_f) / k3_minus_k2;
+  const auto b = rk_dense_output_weights<4>(x);
+  const CCTK_REAL middle = b[1] + at * (2*x - 2*x*x) + att * (2 - 4*x) - 4*attt;
+  return {dtc * (b[0] + at * (1 - 3*x + 2*x*x) + att * (-3 + 4*x) + 4*attt),
+          dtc * (middle - diff), dtc * (middle + diff),
+          dtc * (b[3] + at * (-x + 2*x*x) + att * (-1 + 4*x) + 4*attt)};
+}
+
+bool fill_rk4_vc5(amrex::MultiFab &dst, const amrex::MultiFab &fine,
+                  const rk_sources_t::sources_t src,
+                  const std::array<CCTK_REAL, 4> &weights,
+                  const amrex::Geometry &cgeom) {
+  if (dst.local_size() != 1 ||
+      !amrex::convert(cgeom.Domain(), dst.ixType())
+           .contains(src.old.boxArray().minimalBox()))
+    return false;
+
+  const int rank = amrex::ParallelDescriptor::MyProc();
+  int index = 0;
+  while (dst.DistributionMap()[index] != rank)
+    ++index;
+  amrex::FArrayBox &fab = dst[index];
+  for (int b = 0; b < int(fine.size()); ++b) {
+    if (fine.DistributionMap()[b] != rank)
+      continue;
+    const auto band = fine.boxArray()[b];
+    const auto coarse = src.old.boxArray()[b];
+    if (!fab.box().contains(band) ||
+        (band.length(0) != 4 && band.length(1) != 4 && band.length(2) != 4) ||
+        coarse.numPts() > std::numeric_limits<int>::max() / dst.nComp())
+      return false;
+    for (int d = 0; d < 3; ++d)
+      if (coarse.smallEnd(d) != (band.smallEnd(d) >> 1) - 2 ||
+          coarse.bigEnd(d) != (band.bigEnd(d) >> 1) + (band.bigEnd(d) & 1) + 2)
+        return false;
+  }
+  for (int b = 0; b < int(fine.size()); ++b) {
+    if (fine.DistributionMap()[b] != rank)
+      continue;
+    const std::array<const CCTK_REAL *, 4> slopes{
+        src.ks[0][b].dataPtr(), src.ks[1][b].dataPtr(),
+        src.ks[2][b].dataPtr(), src.ks[3][b].dataPtr()};
+    prolongate_rk4_vc5(src.old[b], slopes, weights, fab, fine.boxArray()[b]);
+  }
+  return true;
+}
+#endif
+
 template <rk_dense_output_t dense_output>
 void rk_dense_output_impl(amrex::MultiFab &crse_patch,
                           const rk_sources_t::sources_t src,
@@ -131,10 +193,7 @@ void rk_dense_output_impl(amrex::MultiFab &crse_patch,
 
   const CCTK_REAL xsi2 = xsi * xsi;
 
-  // Stage the coarse old state u(t_n); the polynomial is then accumulated in
-  // place on the coarse patch.
-  amrex::MultiFab::Copy(crse_patch, old_band, 0, 0, nvars, 0);
-
+  const auto old_arrs = old_band.const_arrays();
   auto yf_arrs = crse_patch.arrays();
   amrex::GpuArray<amrex::MultiArray4<const CCTK_REAL>, RKSTAGES> kcs_arrs;
   for (const stage_t ks_stage : stages) {
@@ -166,7 +225,7 @@ void rk_dense_output_impl(amrex::MultiFab &crse_patch,
                                                  kcs_arrs[1][b_](i, j, k, n),
                                                  kcs_arrs[2][b_](i, j, k, n)};
             const CCTK_REAL uu = b[0] * kk[0] + b[1] * kk[1] + b[2] * kk[2];
-            yf_arrs[b_](i, j, k, n) += dtc * uu;
+            yf_arrs[b_](i, j, k, n) = old_arrs[b_](i, j, k, n) + dtc * uu;
           });
     } else if (stage == stage_t{2}) {
       amrex::ParallelFor(
@@ -177,7 +236,8 @@ void rk_dense_output_impl(amrex::MultiFab &crse_patch,
                                                  kcs_arrs[2][b_](i, j, k, n)};
             const CCTK_REAL uu = b[0] * kk[0] + b[1] * kk[1] + b[2] * kk[2];
             const CCTK_REAL ut = bt[0] * kk[0] + bt[1] * kk[1] + bt[2] * kk[2];
-            yf_arrs[b_](i, j, k, n) += dtc * (uu + at * ut);
+            yf_arrs[b_](i, j, k, n) =
+                old_arrs[b_](i, j, k, n) + dtc * (uu + at * ut);
           });
     } else { // stage 3
       amrex::ParallelFor(
@@ -190,7 +250,8 @@ void rk_dense_output_impl(amrex::MultiFab &crse_patch,
             const CCTK_REAL ut = bt[0] * kk[0] + bt[1] * kk[1] + bt[2] * kk[2];
             const CCTK_REAL utt =
                 btt[0] * kk[0] + btt[1] * kk[1] + btt[2] * kk[2];
-            yf_arrs[b_](i, j, k, n) += dtc * (uu + at * ut + att * utt);
+            yf_arrs[b_](i, j, k, n) =
+                old_arrs[b_](i, j, k, n) + dtc * (uu + at * ut + att * utt);
           });
     }
   } else { // RKSTAGES == 4
@@ -223,7 +284,7 @@ void rk_dense_output_impl(amrex::MultiFab &crse_patch,
                 kcs_arrs[2][b_](i, j, k, n), kcs_arrs[3][b_](i, j, k, n)};
             const CCTK_REAL uu =
                 b[0] * kk[0] + b[1] * kk[1] + b[2] * kk[2] + b[3] * kk[3];
-            yf_arrs[b_](i, j, k, n) += dtc * uu;
+            yf_arrs[b_](i, j, k, n) = old_arrs[b_](i, j, k, n) + dtc * uu;
           });
     } else if (stage == stage_t{2}) {
       amrex::ParallelFor(
@@ -236,7 +297,8 @@ void rk_dense_output_impl(amrex::MultiFab &crse_patch,
                 b[0] * kk[0] + b[1] * kk[1] + b[2] * kk[2] + b[3] * kk[3];
             const CCTK_REAL ut =
                 bt[0] * kk[0] + bt[1] * kk[1] + bt[2] * kk[2] + bt[3] * kk[3];
-            yf_arrs[b_](i, j, k, n) += dtc * (uu + at * ut);
+            yf_arrs[b_](i, j, k, n) =
+                old_arrs[b_](i, j, k, n) + dtc * (uu + at * ut);
           });
     } else { // stage 3 or stage 4
       static_assert(method.c[1] == method.c[2],
@@ -262,7 +324,8 @@ void rk_dense_output_impl(amrex::MultiFab &crse_patch,
                                   btt[2] * kk[2] + btt[3] * kk[3];
             const CCTK_REAL uttt = bttt[0] * kk[0] + bttt[1] * kk[1] +
                                    bttt[2] * kk[2] + bttt[3] * kk[3];
-            yf_arrs[b_](i, j, k, n) +=
+            yf_arrs[b_](i, j, k, n) =
+                old_arrs[b_](i, j, k, n) +
                 dtc * (uu + at * ut + att * utt +
                        attt * (uttt + ak * (kk[2] - kk[1])));
           });
@@ -293,7 +356,8 @@ void rk_dense_output(amrex::MultiFab &crse_patch,
 } // namespace
 
 void StoreRKOldState(const level_t level,
-                     const std::span<const gi_t> var_groups, const tl_t tl) {
+                     const std::span<const gi_t> var_groups, const tl_t tl,
+                     task_manager *const pending) {
   static Timer timer("StoreRKOldState");
   Interval interval(timer);
 
@@ -323,11 +387,12 @@ void StoreRKOldState(const level_t level,
         {storing.open(rk->sources), groupdata.timelevel(tl).mfab()});
   }
 
-  rk_sources_t::store_old(stores, period, leveldata.iteration());
+  rk_sources_t::store_old(stores, period, leveldata.iteration(), pending);
 }
 
 void StoreRKStage(const level_t level, const std::span<const gi_t> var_groups,
-                  const std::span<const gi_t> rhs_groups, const stage_t stage) {
+                  const std::span<const gi_t> rhs_groups, const stage_t stage,
+                  task_manager *const pending) {
   static Timer timer("StoreRKStage");
   Interval interval(timer);
 
@@ -356,17 +421,19 @@ void StoreRKStage(const level_t level, const std::span<const gi_t> var_groups,
   }
 
   rk_sources_t::store_stage(stores, stage, period,
-                            std::source_location::current());
+                            std::source_location::current(), pending);
 }
 
 void FillRKBoundary(const level_t child, const std::span<const gi_t> states,
-                    const stage_t completed, const std::string &event) {
+                    const stage_t completed, const std::string &event,
+                    const bool sync_fine_ghosts, const bool sync_started) {
   static Timer timer("FillRKBoundary");
   Interval interval(timer);
 
   const GHExt &ext = driver();
   assert(ext.use_subcycling);
   assert(child.index() > 0);
+  assert(!sync_started || sync_fine_ghosts);
 
   auto &patchdata = ext.patch(child.patch());
   auto &leveldata = patchdata.level(child);
@@ -387,16 +454,21 @@ void FillRKBoundary(const level_t child, const std::span<const gi_t> states,
 
   const window_t window = window_t::one_level(child);
   write_scopes_t scopes;
+  const valid_t fills =
+      sync_fine_ghosts ? make_valid_ghosts() : make_valid_coarse_fine();
   for (const gi_t gi : states) {
     scopes.open(window, {.gi = gi,
                          .tl = rk_tl,
-                         .fills = make_valid_coarse_fine(),
-                         .keeps = ~make_valid_coarse_fine(),
+                         .fills = fills,
+                         .keeps = sync_started ? ~make_valid_coarse_fine()
+                                               : ~fills,
                          .event = event});
   }
 
   task_manager tasks1;
   task_manager tasks2;
+  task_manager finish_sync;
+  bool staged = false;
   const coarse_fine_patch_writer_t filling;
 
   for (const gi_t gi : states) {
@@ -409,6 +481,11 @@ void FillRKBoundary(const level_t child, const std::span<const gi_t> states,
 
     if (mfab.nGrowVect().max() == 0)
       continue;
+
+    if (sync_started)
+      finish_sync.submit_serially([&mfab]() { mfab.FillBoundary_finish(); });
+    else if (sync_fine_ghosts)
+      FillPatch_Sync(finish_sync, mfab, fgeom);
 
     const group_buffers_t &buffers = buffers_of(leveldata, gi);
     assert(amrex_footprint_as_recorded(
@@ -424,6 +501,14 @@ void FillRKBoundary(const level_t child, const std::span<const gi_t> states,
     amrex::MultiFab &crse_patch = patches.crse;
     amrex::MultiFab &fine_patch = patches.fine;
 
+#if defined(AMREX_USE_GPU) && !defined(CCTK_DEBUG)
+    if (dense_output == rk_dense_output_t::rk4 && mfab.nComp() >= 4 &&
+        interpolator_of(groupdata.record) == prolongate_ddf_3d_rf2.at(5)[0] &&
+        fill_rk4_vc5(mfab, fine_patch, src, rk4_coefficients(stage, xsi, dtc),
+                     cgeom))
+      continue;
+#endif
+    staged = true;
     tasks1.submit_serially([&crse_patch, src, dense_output, stage, xsi, dtc]() {
       rk_dense_output(crse_patch, src, dense_output, stage, xsi, dtc);
     });
@@ -435,10 +520,16 @@ void FillRKBoundary(const level_t child, const std::span<const gi_t> states,
     });
   }
 
-  tasks1.run_tasks_serially();
+  if (staged) {
+    tasks1.run_tasks_serially();
+    synchronize();
+    tasks2.run_tasks_serially();
+  }
+  finish_sync.run_tasks_serially();
   synchronize();
-  tasks2.run_tasks_serially();
-  synchronize();
+  scopes.close();
+  if (sync_fine_ghosts)
+    fill_outer_boundary(window, states, timelevels_t::one(rk_tl), event.c_str());
 }
 
 void RecoverRKBoundary(const window_t window) {

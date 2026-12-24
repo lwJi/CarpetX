@@ -62,6 +62,7 @@ public:
   write_scope_t &operator=(const write_scope_t &) = delete;
   write_scope_t &operator=(write_scope_t &&) = delete;
   ~write_scope_t();
+  void exchange(group_t group, const_propagating_ptr<amrex::MultiFab> &buffer);
 
   amrex::MultiFab &
   mfab(level_t level,

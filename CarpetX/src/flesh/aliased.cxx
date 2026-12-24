@@ -141,6 +141,10 @@ extern "C" void CarpetX_Interpolate(const CCTK_POINTER_TO_CONST cctkGH_,
                                     const CCTK_POINTER resultptrs_) {
   const cGH *restrict const cctkGH = static_cast<const cGH *>(cctkGH_);
 
+  if (allow_boundaries &&
+      interpolate_small(cctkGH, npoints, globalsx, globalsy, globalsz, nvars,
+                        varinds, operations, resultptrs_))
+    return;
   const InterpolationSetup setup(cctkGH, npoints, globalsx, globalsy, globalsz);
 
   const int npatches = driver().num_patches();

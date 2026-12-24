@@ -7,6 +7,7 @@
 #include "comm/integrator.hxx"
 #include "comm/reflux.hxx"
 #include "comm/rk_ghosts.hxx"
+#include "util/task_manager.hxx"
 #include <carpetx.hxx>
 
 #include <cctk.h>
@@ -201,6 +202,21 @@ void register_integrator(const std::vector<CCTK_REAL> &b,
   check_and_record(rk_dense_output_t::none, b, integrated);
 }
 
+const rhs_face_t *&rhs_face_hint() {
+  static thread_local const rhs_face_t *hint = nullptr;
+  return hint;
+}
+
+const CCTK_REAL *&projected_interior() {
+  static thread_local const CCTK_REAL *ptr = nullptr;
+  return ptr;
+}
+
+bool can_rotate_rk_buffers() {
+  DECLARE_CCTK_PARAMETERS;
+  return !poison_undefined_values;
+}
+
 void run_schedule_group_at(const cGH *const cctkGH, const char *const group,
                            const CCTK_REAL time, const CCTK_REAL delta_time) {
   if (!cctkGH)
@@ -242,6 +258,7 @@ struct rk_step_t::impl {
   std::vector<CCTK_REAL> b;
   std::vector<gi_t> states;
   std::vector<rk_level_t> levels;
+  task_manager pending_stage;
 };
 
 rk_step_t open_rk_step(const window_t window) {
@@ -259,7 +276,8 @@ rk_step_t open_rk_step(const window_t window) {
       require_valid(group_t{entry.level, gi}, rk_tl, make_valid_int(),
                     "CarpetX::open_rk_step: the RK step starts from the "
                     "state's current time level");
-    StoreRKOldState(entry.level, entry.groups.states, rk_tl);
+    StoreRKOldState(entry.level, entry.groups.states, rk_tl,
+                    step->levels.size() == 1 ? &step->pending_stage : nullptr);
   }
   synchronize();
   return rk_step_t(std::move(step));
@@ -269,7 +287,7 @@ rk_step_t::rk_step_t(std::unique_ptr<impl> p) noexcept : p(std::move(p)) {}
 
 rk_step_t::rk_step_t(rk_step_t &&) noexcept = default;
 
-void rk_step_t::rhs_computed() {
+void rk_step_t::rhs_computed(const bool keep_rhs_until_update) {
   const operation_scope_t op("CarpetX::rk_step_t::rhs_computed");
   if (!p)
     CCTK_ERROR("CarpetX::rk_step_t::rhs_computed called on a moved-from RK "
@@ -285,6 +303,7 @@ void rk_step_t::rhs_computed() {
                 "state_updated",
                 describe(p->window).c_str(), (*p->stage).index(),
                 p->stages.size());
+  p->pending_stage.run_tasks_serially();
   p->have_rhs = true;
   const stage_t stage = *p->stage;
   const CCTK_REAL weight = p->b.at(p->stages.offset(stage));
@@ -308,12 +327,16 @@ void rk_step_t::rhs_computed() {
     const CCTK_REAL dt =
         delta_time * CCTK_REAL(driver().level(entry.level).delta_iteration());
     AccumulateFluxes(entry.level, stage, weight * dt);
-    StoreRKStage(entry.level, entry.groups.states, entry.groups.rhss, stage);
+    StoreRKStage(entry.level, entry.groups.states, entry.groups.rhss, stage,
+                 keep_rhs_until_update && p->levels.size() == 1
+                     ? &p->pending_stage
+                     : nullptr);
   }
   synchronize();
 }
 
-void rk_step_t::state_updated() {
+void rk_step_t::state_updated(const bool sync_fine_ghosts,
+                              const bool sync_started) {
   const operation_scope_t op("CarpetX::rk_step_t::state_updated");
   if (!p)
     CCTK_ERROR("CarpetX::rk_step_t::state_updated called on a moved-from RK "
@@ -337,11 +360,13 @@ void rk_step_t::state_updated() {
     for (const rk_level_t &entry : p->levels) {
       if (entry.level.index() == 0)
         continue;
-      FillRKBoundary(entry.level, entry.groups.states, stage, event);
+      FillRKBoundary(entry.level, entry.groups.states, stage, event,
+                     sync_fine_ghosts, sync_started);
     }
   } else if (end_of_step) {
     Reflux(p->window);
   }
+  p->pending_stage.run_tasks_serially();
   synchronize();
 }
 

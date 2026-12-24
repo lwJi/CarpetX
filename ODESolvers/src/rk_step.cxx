@@ -5,6 +5,8 @@
 #include <cctk_Parameters.h>
 
 #include <cassert>
+#include <chrono>
+#include <map>
 #include <optional>
 #include <variant>
 #include <vector>
@@ -12,6 +14,25 @@
 namespace ODESolvers {
 
 namespace {
+
+// A fused projection saves a full state traversal but accesses more
+// components per thread. Compare both implementations on this device.
+struct projection_tuning {
+  using clock = std::chrono::steady_clock;
+  int trial = 0;
+  double best[2]{};
+  bool sampling() const { return trial < 20; }
+  bool fused() const {
+    return sampling() ? bool(trial % 2) : best[1] < best[0];
+  }
+  void record(clock::time_point start) {
+    const double time = std::chrono::duration<double>(clock::now()-start).count();
+    double &t = best[trial % 2];
+    if (trial >= 4 && (t == 0.0 || time < t))
+      t = time;
+    ++trial;
+  }
+};
 
 void step_explicit(const cGH *const cctkGH, const tableau_t &tableau,
                    const CarpetX::window_t window, const grid_state_t &var,
@@ -31,31 +52,68 @@ void step_explicit(const cGH *const cctkGH, const tableau_t &tableau,
   const CCTK_REAL old_time = cctkGH->cctk_time - dt;
   CCTK_REAL t = old_time;
 
+  const bool use_project =
+      use_poststage && use_subcycling && window.level_bounds().min > 0;
+  const bool fused = use_project && CCTK_EQUALS(method, "RK4");
   std::optional<scratch_state_t> old;
   if (plan.needs_old)
-    old.emplace(scratch_state_t::copy(var));
+    old.emplace(fused ? scratch_state_t::allocate(var)
+                      : scratch_state_t::copy(var));
 
   CarpetX::rk_step_t rk_step = CarpetX::open_rk_step(window);
+
+  std::optional<scratch_state_t> acc;
+  if (fused)
+    acc.emplace(scratch_state_t::allocate(rhs));
+  auto early = fused && overlap_rhs_face
+                   ? face_exchange_t::create(var, rhs)
+                   : std::optional<face_exchange_t>{};
+  if (early)
+    early->rotate = rotate_rk_buffers && CarpetX::can_rotate_rk_buffers();
 
   const auto calcrhs = [&](const int n) {
     CarpetX::Interval interval_rhs(timer_rhs);
     if (verbose)
       CCTK_VINFO("Calculating RHS #%d at t=%g", n, double(t));
-    CarpetX::run_schedule_group_at(cctkGH, "ODESolvers_RHS", t,
-                                   cctkGH->cctk_delta_time);
-    rk_step.rhs_computed();
+    if (early) {
+      const int s = n - 1;
+      early->rhs(cctkGH, t, var.groups.front(), rhs.groups.front(),
+                 *old->mfabs().front(), *acc->mfabs().front(), s,
+                 plan.reads[s].stage[s] * dt);
+    } else {
+      CarpetX::run_schedule_group_at(cctkGH, "ODESolvers_RHS", t,
+                                     cctkGH->cctk_delta_time);
+    }
+    rk_step.rhs_computed(use_project);
   };
   const auto calcpoststep = [&](const int n, const CCTK_REAL c) {
-    rk_step.state_updated();
+    const bool project = use_project && n < nstages;
+    const auto invalidate = [&] {
+      CarpetX::invalidate(window, invalidated_by_update, CarpetX::tl_t{0},
+                          "ODESolvers updated the state vector");
+    };
+    if (!use_project)
+      invalidate();
+    rk_step.state_updated(use_project && !early, fused && !early);
+    // The child's stage-band copy has finished; k1 is no longer borrowed.
+    if (n == 1 && early && early->rotate)
+      acc->retain_slope(rhs);
+    if (use_project)
+      invalidate();
     CarpetX::Interval interval_poststep(timer_poststep);
     t = old_time + c;
-    CarpetX::run_schedule_group_at(cctkGH, "ODESolvers_PostStep", t,
+    if (early && early->project) {
+      const auto &u = CarpetX::data(var.groups.front(), CarpetX::tl_t{0});
+      CarpetX::projected_interior() = u[early->index].dataPtr();
+    }
+    CarpetX::run_schedule_group_at(cctkGH, project ? "ODESolvers_PostStage"
+                                                   : "ODESolvers_PostStep", t,
                                    cctkGH->cctk_delta_time);
+    CarpetX::projected_interior() = nullptr;
     if (verbose)
       CCTK_VINFO("Calculated new state #%d at t=%g", n, double(t));
   };
 
-  std::optional<scratch_state_t> acc;
   std::vector<std::optional<scratch_state_t> > ks(nstages);
 
   for (int s = 0; s < nstages; ++s) {
@@ -64,6 +122,32 @@ void step_explicit(const cGH *const cctkGH, const tableau_t &tableau,
     const int row = s + 1;
     const bool last = row == nstages;
     const row_reads_t &reads = plan.reads[s];
+
+    if (fused) {
+      assert(nstages == 4 && reads.acc == (last ? 1 : 0));
+      projection_tuning *measure = nullptr;
+      projection_tuning::clock::time_point start;
+      if (early && early->project) {
+        static thread_local std::map<int, projection_tuning> plans;
+        auto &tuning = plans[4*window.level_bounds().min+s];
+        if (!tuning.fused())
+          early->project = nullptr;
+        if (tuning.sampling()) {
+          start = projection_tuning::clock::now();
+          measure = &tuning;
+        }
+      }
+      {
+        CarpetX::Interval interval_lincomb(timer_lincomb);
+        scratch_state_t::rk4_update(var, rhs, *old, *acc, s, dt,
+                                    reads.stage[s] * dt, tableau.b[s],
+                                    early ? &*early : nullptr);
+      }
+      calcpoststep(row, last ? dt : tableau.c[row] * dt);
+      if (measure)
+        measure->record(start);
+      continue;
+    }
 
     if (plan.keep_until[s] >= 0)
       ks[s].emplace(scratch_state_t::copy(rhs));
@@ -94,8 +178,6 @@ void step_explicit(const cGH *const cctkGH, const tableau_t &tableau,
         else
           acc.emplace(scratch_state_t::scaled(rhs, tableau.b[s]));
       }
-      CarpetX::invalidate(window, invalidated_by_update, CarpetX::tl_t{0},
-                          "ODESolvers updated the state vector");
     }
     calcpoststep(row, last ? dt : tableau.c[row] * dt);
 

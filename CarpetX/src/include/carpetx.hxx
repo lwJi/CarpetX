@@ -295,6 +295,7 @@ private:
   struct impl;
   std::unique_ptr<impl> p;
   explicit write_t(std::unique_ptr<impl> p) noexcept;
+  friend class scratch_t;
   friend write_t write(group_t group, tl_t tl, valid_t leaves_valid,
                        const char *what);
 };
@@ -311,6 +312,9 @@ public:
 
   amrex::MultiFab &mfab() &;
   const amrex::MultiFab &mfab() const &;
+  // Exchange ownership with a write on the same group, rebinding local GHs.
+  // Both buffers must be idle. Reacquire all references after the exchange.
+  void exchange(write_t &dst);
   void mfab() && = delete;
   void mfab() const && = delete;
 

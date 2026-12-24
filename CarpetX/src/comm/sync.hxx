@@ -14,6 +14,8 @@ namespace CarpetX {
 
 struct timelevels_t;
 
+extern thread_local bool in_postrestrict;
+
 class requested_sync_t {
   requested_sync_t() = default;
   friend void SyncRequested(window_t window, std::span<const gi_t> groups);

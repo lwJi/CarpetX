@@ -373,6 +373,18 @@ BOOLEAN refine_grid_layout "Ensure that each MPI process has at least one grid" 
 {
 } yes
 
+BOOLEAN align_parent_ranks "On small MPI runs, permute each refined level's rank assignments to maximize overlap with the parent level"
+{
+} no
+
+BOOLEAN compact_vc5_bands "Use tight parent stencil bounds for degree-five nodal polynomial interpolation, including stored RK bands"
+{
+} no
+
+BOOLEAN reuse_finest_halos "Keep valid same-level RK halos on the finest internal level during POSTRESTRICT. Requires subsequent pointwise processing to preserve the halo/interior agreement."
+{
+} no
+
 BOOLEAN rechop_on_recovery "Re-chop and load-balance the grid to the current max_grid_size / node count when recovering from a checkpoint (openPMD only)" STEERABLE=recover
 {
 } no

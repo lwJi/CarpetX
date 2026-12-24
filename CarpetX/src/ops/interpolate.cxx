@@ -17,6 +17,7 @@
 
 #include <algorithm>
 #include <array>
+#include <array>
 #include <cassert>
 #include <cmath>
 #include <iostream>
@@ -29,6 +30,68 @@ namespace CarpetX {
 using Arith::pown;
 using Arith::vect;
 using Loop::GridDescBase;
+
+template <typename T>
+inline AMREX_GPU_HOST_DEVICE std::array<T, 4> cubic_weights(const T x) {
+  const T xx = x * x;
+  const T xxx = xx * x;
+  return {-1 / T(16) + x * (1 / T(24)) + xx * (1 / T(4)) - xxx * (1 / T(6)),
+          9 / T(16) - x * (9 / T(8)) - xx * (1 / T(4)) + xxx * (1 / T(2)),
+          9 / T(16) + x * (9 / T(8)) - xx * (1 / T(4)) - xxx * (1 / T(2)),
+          -1 / T(16) - x * (1 / T(24)) + xx * (1 / T(4)) + xxx * (1 / T(6))};
+}
+
+#if defined(AMREX_USE_GPU) && defined(__CUDACC__) && !defined(CCTK_DEBUG)
+// Particle routing stays with AMReX. Gather the irregular 4^3 stencils
+// where the grid lives and bring back one contiguous array of samples.
+template <typename Particle>
+bool cubic_samples(const Particle *const points,
+                   const amrex::Array4<const CCTK_REAL> field, const int comp,
+                   const vect<CCTK_REAL, 3> x0, const vect<CCTK_REAL, 3> dx,
+                   const vect<int, 3> shape, std::vector<CCTK_REAL> &result) {
+  const int np = int(result.size());
+  const auto lo = amrex::lbound(field);
+  const amrex::Box box(amrex::IntVect(0, 0, 0), amrex::IntVect(np-1, 0, 0));
+  amrex::FArrayBox samples(box, 1, amrex::The_Managed_Arena());
+  auto *const out = samples.dataPtr();
+  const CCTK_REAL invalid = std::numeric_limits<CCTK_REAL>::quiet_NaN();
+  amrex::ParallelFor<128>(
+      box, [=] AMREX_GPU_DEVICE(int n, int, int) noexcept {
+        int i[3];
+        std::array<CCTK_REAL, 4> w[3];
+#pragma unroll
+        for (int d = 0; d < 3; ++d) {
+          const CCTK_REAL q = (points[n].rdata(d) - x0[d]) / dx[d];
+          i[d] = int(::nearbyint(q - CCTK_REAL(1.5)));
+          if (i[d] < 0 || i[d] >= shape[d]-3) {
+            out[n] = invalid;
+            return;
+          }
+          w[d] = cubic_weights((q - i[d]) - CCTK_REAL(1.5));
+        }
+        CCTK_REAL value = 0;
+        for (int z = 0; z < 4; ++z) {
+          CCTK_REAL plane = 0;
+          for (int y = 0; y < 4; ++y) {
+            CCTK_REAL row = 0;
+#pragma unroll
+            for (int x = 0; x < 4; ++x)
+              row += w[0][x] * field(lo.x+i[0]+x, lo.y+i[1]+y, lo.z+i[2]+z, comp);
+            plane += w[1][y] * row;
+          }
+          value += w[2][z] * plane;
+        }
+        out[n] = value;
+      });
+  amrex::Gpu::streamSynchronize();
+  for (int n = 0; n < np; ++n) {
+    if (!std::isfinite(out[n]))
+      return false; // Use the regular anchor adjustment and error reporting.
+    result[n] = out[n];
+  }
+  return true;
+}
+#endif
 
 namespace {
 
@@ -159,19 +222,10 @@ template <typename T, int order, int centering> struct interpolator {
       const T y2 = interpolate<dir - 1>(i + 2 * DI, di);
       const T y3 = interpolate<dir - 1>(i + 3 * DI, di);
       switch (derivs[dir]) {
-      case 0:
-        return (-1 / T(16) + 1 / T(24) * x + 1 / T(4) * pown(x, 2) -
-                1 / T(6) * pown(x, 3)) *
-                   y0 +
-               (9 / T(16) - 9 / T(8) * x - 1 / T(4) * pown(x, 2) +
-                1 / T(2) * pown(x, 3)) *
-                   y1 +
-               (9 / T(16) + 9 / T(8) * x - 1 / T(4) * pown(x, 2) -
-                1 / T(2) * pown(x, 3)) *
-                   y2 +
-               (-1 / T(16) - 1 / T(24) * x + 1 / T(4) * pown(x, 2) +
-                1 / T(6) * pown(x, 3)) *
-                   y3;
+      case 0: {
+        const auto w = cubic_weights(x);
+        return w[0]*y0 + w[1]*y1 + w[2]*y2 + w[3]*y3;
+      }
       case 1:
         return ((1 / T(24) + 1 / T(2) * x - 1 / T(2) * pown(x, 2)) * y0 +
                 (-9 / T(8) - 1 / T(2) * x + 3 / T(2) * pown(x, 2)) * y1 +
@@ -257,7 +311,17 @@ template <typename T, int order, int centering> struct interpolator {
 
     const int np = int(varresult.size());
 
-#pragma omp parallel for simd
+#if defined(AMREX_USE_GPU) && defined(__CUDACC__) && !defined(CCTK_DEBUG)
+    if constexpr (order == 3 && centering == 0) {
+      if (np >= 128 && all(derivs == 0) &&
+          all(allowed_boundaries[0]) && all(allowed_boundaries[1]) &&
+          cubic_samples(&particles[0], vars, vi.index(), x0, dx, grid.lsh,
+                        varresult))
+        return;
+    }
+#endif
+
+#pragma omp parallel for simd if(np > 8)
     for (int n = 0; n < np; ++n) {
       const vect<T, dim> x{particles[n].rdata(0), particles[n].rdata(1),
                            particles[n].rdata(2)};
@@ -313,6 +377,97 @@ template <typename T, int order, int centering> struct interpolator {
 };
 
 } // namespace
+
+// For a few queries on the finest level, broadcast positions instead of
+// building and redistributing a hierarchy of particle tiles. The boxes and
+// their owners are replicated. Select by cell (not vertex) as for particles,
+// then use the ordinary interpolation routine, including its anchor rules.
+bool interpolate_small(const cGH *cctkGH, int npoints, const CCTK_REAL *x,
+                       const CCTK_REAL *y, const CCTK_REAL *z, int nvars,
+                       const CCTK_INT *varinds, const CCTK_INT *operations,
+                       CCTK_POINTER results) {
+  DECLARE_CCTK_PARAMETERS;
+  assert(in_global_mode(cctkGH));
+  const GHExt &ext = driver();
+  static const bool multipatch = CCTK_IsFunctionAliased("MultiPatch_GlobalToLocal2");
+  if (multipatch || ext.num_patches() != 1 || interpolation_order != 3 ||
+      reflection_x || reflection_y || reflection_z || reflection_upper_x ||
+      reflection_upper_y || reflection_upper_z)
+    return false;
+  constexpr int cap = 8;
+  const int rank = amrex::ParallelDescriptor::MyProc();
+  const auto comm = amrex::ParallelDescriptor::Communicator();
+  const auto datatype = mpi_datatype<CCTK_REAL>::value;
+  const int local = rank == 0 || npoints == 0 ? npoints : cap+1;
+  int count = 0;
+  MPI_Allreduce(&local, &count, 1, MPI_INT, MPI_MAX, comm);
+  if (count < 1 || count > cap || nvars < 1 || nvars > cap)
+    return false;
+  const auto &patch = ext.patch(patch_t{0});
+  const auto &core = patch.amrcore();
+  const int lev = core.finestLevel();
+  const auto &geom = core.Geom(lev);
+  const auto &boxes = core.boxArray(lev);
+  const auto &owners = core.DistributionMap(lev);
+  const level_t level{patch_t{0}, lev};
+  const auto &data = patch.level(level);
+  std::vector<variable_t> fields;
+  for (int v = 0; v < nvars; ++v) {
+    fields.push_back(variable(var_t{int(varinds[v])}));
+    if (operations[v] != 0 ||
+        indextype(group_t{level, fields.back().gi}) != std::array<int, 3>{0, 0, 0})
+      return false;
+  }
+  CCTK_REAL xyz[cap*3];
+  for (int n = 0; n < npoints; ++n) {
+    xyz[3*n] = x[n];
+    xyz[3*n+1] = y[n];
+    xyz[3*n+2] = z[n];
+  }
+  MPI_Bcast(xyz, count*3, datatype, 0, comm);
+  int index[cap];
+  for (int n = 0; n < count; ++n) {
+    amrex::IntVect cell(0, 0, 0);
+    for (int d = 0; d < 3; ++d) {
+      const auto p = xyz[3*n+d];
+      const auto margin = core.Geom(0).CellSize()[d] / 2;
+      if (!(p > geom.ProbLo()[d] + margin && p < geom.ProbHi()[d] - margin))
+        return false;
+      cell[d] = geom.Domain().smallEnd(d) +
+                int(std::floor((p-geom.ProbLo()[d])*geom.InvCellSize()[d]));
+    }
+    const auto hits = boxes.intersections(amrex::Box(cell, cell));
+    if (hits.size() != 1)
+      return false;
+    index[n] = hits.front().first;
+  }
+  CCTK_REAL partial[cap*cap]{}, gathered[cap*cap];
+  const vect<int, dim> derivs{0, 0, 0};
+  const vect<vect<bool, dim>, 2> allowed{{{true, true, true}, {true, true, true}}};
+  std::vector<CCTK_REAL> result(1);
+  for (int n = 0; n < count; ++n) {
+    if (owners[index[n]] != rank)
+      continue;
+    const GridDesc grid(data, component_t{index[n]});
+    amrex::Particle<3, 2> point;
+    for (int d = 0; d < 3; ++d)
+      point.rdata(d) = xyz[3*n+d];
+    for (int v = 0; v < nvars; ++v) {
+      const auto field = fields[v];
+      const auto vars = data.group(field.gi).timelevel(tl_t{0}).mfab().const_array(index[n]);
+      const interpolator<CCTK_REAL, 3, 0> interp{
+          grid, field.gi, field.vi, level, vars, derivs, allowed};
+      interp.interpolate3d(&point, result);
+      partial[n*nvars+v] = result[0];
+    }
+  }
+  MPI_Reduce(partial, gathered, count*nvars, datatype, MPI_SUM, 0, comm);
+  auto out = static_cast<CCTK_REAL *const *>(results);
+  for (int n = 0; n < npoints; ++n)
+    for (int v = 0; v < nvars; ++v)
+      out[v][n] = gathered[n*nvars+v];
+  return true;
+}
 
 int InterpLocalUniform(int /*N_dims*/, int /*param_table_handle*/,
                        /***** coordinate system *****/

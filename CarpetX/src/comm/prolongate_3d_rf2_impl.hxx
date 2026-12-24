@@ -1241,10 +1241,73 @@ prolongate_3d_rf2<CENTI, CENTJ, CENTK, INTPI, INTPJ, INTPK, ORDERI, ORDERJ,
   for (int d = 0; d < dim; ++d)
     assert(ratio.getVect()[d] == 2);
   amrex::Box crse = amrex::coarsen(fine, 2);
+  if constexpr (CENTI == VC && CENTJ == VC && CENTK == VC &&
+                INTPI == POLY && INTPJ == POLY && INTPK == POLY &&
+                ORDERI == 5 && ORDERJ == 5 && ORDERK == 5 && FB == FB_NONE) {
+    DECLARE_CCTK_PARAMETERS;
+    if (compact_vc5_bands && fine.ok()) {
+      // Even vertices inject. The six samples at 2*i+1 are i-2..i+3,
+      // i.e. two beyond the floor and two beyond the ceiling.
+      for (int d = 0; d < dim; ++d) {
+        const int lo = fine.smallEnd(d), hi = fine.bigEnd(d);
+        crse.setSmall(d, (lo >> 1) - 2);
+        crse.setBig(d, (hi >> 1) + (hi & 1) + 2);
+      }
+      return crse;
+    }
+  }
   for (int d = 0; d < dim; ++d)
     crse.grow(d, required_ghosts[d]);
   return crse;
 }
+
+#if defined(AMREX_USE_GPU) && !defined(CCTK_DEBUG)
+template <int axis>
+void prolongate_vc5_axis(const amrex::FArrayBox &src, const int src_comp,
+                         amrex::FArrayBox &dst, const int dst_comp,
+                         const amrex::Box &region, const int ncomp) {
+  const auto in = src.const_array();
+  const auto out = dst.array();
+  // A thin band can have fewer spatial blocks than GPU multiprocessors.
+  // Expose eight components per plane to the launch instead of leaving
+  // all ncomp values in each thread's serial loop.
+  const int k0 = region.smallEnd(2);
+  amrex::Box launch = region;
+  launch.setSmall(2, 0);
+  launch.setBig(2, 8 * region.length(2) - 1);
+  amrex::ParallelFor(
+      launch, [=] AMREX_GPU_DEVICE(int i, int j, int kn) noexcept {
+        const int k = k0 + (kn >> 3);
+        const int f = axis == 0 ? i : axis == 1 ? j : k;
+        for (int n = kn & 7; n < ncomp; n += 8)
+          out(i, j, k, n + dst_comp) = interp1d<VC, POLY, 5>()(
+              [&](const int off) {
+                const int c = (f >> 1) + off;
+                return in(axis == 0 ? c : i, axis == 1 ? c : j,
+                          axis == 2 ? c : k, n + src_comp);
+              },
+              0, f & 1);
+      });
+}
+
+// Interpolating the narrow dimension of a ghost band first discards
+// its coarse stencil halo before expanding the two long dimensions.
+template <int a, int b, int c>
+void prolongate_vc5_band(const amrex::FArrayBox &src, const int src_comp,
+                         amrex::FArrayBox &dst, const int dst_comp,
+                         const amrex::Box &region, amrex::Box work,
+                         const int ncomp) {
+  work.setSmall(a, region.smallEnd(a));
+  work.setBig(a, region.bigEnd(a));
+  amrex::FArrayBox first(work, ncomp, amrex::The_Async_Arena());
+  prolongate_vc5_axis<a>(src, src_comp, first, 0, work, ncomp);
+  work.setSmall(b, region.smallEnd(b));
+  work.setBig(b, region.bigEnd(b));
+  amrex::FArrayBox second(work, ncomp, amrex::The_Async_Arena());
+  prolongate_vc5_axis<b>(first, 0, second, 0, work, ncomp);
+  prolongate_vc5_axis<c>(second, 0, dst, dst_comp, region, ncomp);
+}
+#endif
 
 template <centering_t CENTI, centering_t CENTJ, centering_t CENTK,
           interpolation_t INTPI, interpolation_t INTPJ, interpolation_t INTPK,
@@ -1315,6 +1378,25 @@ void prolongate_3d_rf2<
 
   const auto crsebox = crse.box();
   const auto finebox = fine.box();
+
+#if defined(AMREX_USE_GPU) && !defined(CCTK_DEBUG)
+  if constexpr (CENTI == VC && CENTJ == VC && CENTK == VC &&
+                INTPI == POLY && INTPJ == POLY && INTPK == POLY &&
+                ORDERI == 5 && ORDERJ == 5 && ORDERK == 5 && FB == FB_NONE) {
+    const auto work = CoarseBox(target_region, 2);
+    if (ncomp >= 4 && crsebox.contains(work)) {
+      const auto band =
+          target_region.length(2) < target_region.length(0) &&
+                  target_region.length(2) < target_region.length(1)
+              ? prolongate_vc5_band<2, 1, 0>
+          : target_region.length(1) < target_region.length(0)
+              ? prolongate_vc5_band<1, 2, 0>
+              : prolongate_vc5_band<0, 1, 2>;
+      band(crse, crse_comp, fine, fine_comp, target_region, work, ncomp);
+      return;
+    }
+  }
+#endif
 
   constexpr vect<int, dim> required_ghosts{
       STENCILI::required_ghosts,

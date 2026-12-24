@@ -3,6 +3,8 @@
 #include "hierarchy/grid.hxx"
 #include "hierarchy/loops.hxx"
 #include "hierarchy/modes.hxx"
+#include "hierarchy/scopes.hxx"
+#include "hierarchy/writers.hxx"
 
 #include <cctk.h>
 
@@ -72,6 +74,35 @@ void assert_grid_group_bound(
 }
 
 } // namespace
+
+void scratch_writer_t::exchange(const group_t group, const std::size_t slot,
+                                write_scope_t &scope) {
+  auto &pool = ext.group(group).sealed_scratch_pool().open(*this).slots;
+  assert(pool.at(slot).in_use);
+  scope.exchange(group, pool.at(slot).mfab);
+}
+
+void write_scope_t::exchange(const group_t group,
+                             const_propagating_ptr<amrex::MultiFab> &buffer) {
+  if (!live || epoch != driver().epoch() || spec.gi != group.gi || spec.vi ||
+      spec.tl != tl_t{0} || !(window == window_t::one_level(group.level)))
+    CCTK_ERROR("Buffer exchange requires a current write on the entire group");
+  const auto &leveldata = driver().level(group.level);
+  const auto &groupdata = leveldata.group(group.gi);
+  auto &current = groupdata.sealed_timelevel(spec.tl).open(*this).mfab_;
+  assert(current->boxArray() == buffer->boxArray() &&
+         current->DistributionMap() == buffer->DistributionMap() &&
+         current->nGrowVect() == buffer->nGrowVect() &&
+         current->nComp() == buffer->nComp());
+  std::swap(current, buffer);
+  for (const auto &local : leveldata.local_cctkGHs) {
+    cGH *const gh = local.get();
+    const component_t component{gh->cctk_component};
+    const GridPtrDesc1 grid(leveldata, groupdata, component);
+    bind_grid_group(gh, groupdata, grid, component);
+    assert_grid_group_bound(gh, groupdata, grid, component);
+  }
+}
 
 void cctkGH_binding::bind_arrays(cGH *const cctkGH) {
   for (const auto &group : driver().records()) {

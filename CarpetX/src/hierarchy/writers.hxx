@@ -144,6 +144,7 @@ public:
   acquire(group_t group,
           std::source_location site = std::source_location::current());
   void release(group_t group, std::size_t slot);
+  void exchange(group_t group, std::size_t slot, write_scope_t &scope);
   amrex::MultiFab &
   mfab(group_t group, std::size_t slot,
        std::source_location site = std::source_location::current());
